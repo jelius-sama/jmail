@@ -46,7 +46,7 @@
 
       --muted: #5c5f77; /* subtext1 */
 
-      --default: #ccd0da; /* surface0 */
+      --default: #dce0e8; /* crust */
       --default-foreground: var(--foreground);
 
       --fill: color-mix(in oklab, var(--foreground) 6%, transparent);
@@ -141,5 +141,23 @@
       --focus: var(--accent);
       --link: var(--accent);
     }
+  }
+}
+
+/*
+ * HeroUI Native 1.1.2 renders success/warning ToastAction as Button
+ * variant="tertiary" (which uses --color-default-foreground for text) while
+ * overriding the button background to solid --color-success / --color-warning.
+ * In dark mode (light text on bright pastel) and Latte (dark text on mid
+ * green/yellow), that pair collapses in contrast. Use a tinted surface instead
+ * so --color-default-foreground stays legible in both themes.
+ */
+@layer components {
+  .toast__action--variant-success {
+    background-color: color-mix(in oklab, var(--color-success) 20%, transparent);
+  }
+
+  .toast__action--variant-warning {
+    background-color: color-mix(in oklab, var(--color-warning) 20%, transparent);
   }
 }
