@@ -6,9 +6,10 @@
 import "@/app.css";
 
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { Uniwind, useUniwind } from "uniwind";
 import {
   Button,
   HeroUINativeProvider,
@@ -16,11 +17,23 @@ import {
   useToast,
 } from "heroui-native";
 
+Uniwind.setTheme("dark");
+
 function ToastExample() {
   const { toast } = useToast();
+  const { theme } = useUniwind();
+
+  const isDark = theme === "dark";
 
   return (
     <View className="gap-4 p-4">
+      <Button
+        variant="secondary"
+        onPress={() => Uniwind.setTheme(isDark ? "light" : "dark")}
+      >
+        Switch to {isDark ? "Catppuccin Latte" : "Catppuccin Mocha"}
+      </Button>
+
       <Button
         onPress={() =>
           toast.show({
@@ -57,27 +70,26 @@ function ToastExample() {
   );
 }
 
+function ThemedShell() {
+  const { theme } = useUniwind();
+
+  return (
+    <View className="flex-1 items-center justify-center bg-background">
+      <ToastExample />
+      <StatusBar style={theme === "dark" ? "light" : "dark"} />
+    </View>
+  );
+}
+
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <HeroUINativeProvider>
-          <View style={styles.container}>
-            <ToastExample />
-            <StatusBar style="auto" />
-          </View>
+          <ThemedShell />
         </HeroUINativeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
 
