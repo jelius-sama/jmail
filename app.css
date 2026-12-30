@@ -16,3 +16,148 @@
  */
 /* Not required starting from heroui-native 1.0.8: the library registers its own source */
 @source "./node_modules/heroui-native/lib";
+
+/*
+ * Catppuccin theme overrides for HeroUI Native:
+ *   - light: Catppuccin Latte (mauve accent)
+ *   - dark:  Catppuccin Mocha (mauve accent, app default)
+ */
+@layer theme {
+  :root {
+    @variant light {
+      /* Base Colors */
+      --background: #e6e9ef; /* mantle */
+      --foreground: #4c4f69; /* text */
+
+      /* Surface */
+      --surface: #eff1f5; /* base */
+      --surface-foreground: var(--foreground);
+
+      --surface-secondary: #dce0e8; /* crust */
+      --surface-secondary-foreground: var(--foreground);
+
+      --surface-tertiary: #ccd0da; /* surface0 */
+      --surface-tertiary-foreground: var(--foreground);
+
+      /* Overlay */
+      --overlay: #eff1f5; /* base */
+      --overlay-foreground: var(--foreground);
+      --backdrop: rgba(17, 17, 27, 0.3);
+
+      --muted: #5c5f77; /* subtext1 */
+
+      --default: #dce0e8; /* crust */
+      --default-foreground: var(--foreground);
+
+      --fill: color-mix(in oklab, var(--foreground) 6%, transparent);
+      --fill-hover: color-mix(in oklab, var(--foreground) 9%, transparent);
+
+      /* Brand Accent (Mauve) */
+      --accent: #8839ef; /* mauve */
+      --accent-foreground: #eff1f5; /* base */
+
+      /* Form Fields */
+      --field-background: #eff1f5; /* base */
+      --field-foreground: var(--foreground);
+      --field-placeholder: var(--muted);
+      --field-border: transparent;
+
+      /* Status Colors */
+      --success: #40a02b; /* green */
+      --success-foreground: #11111b;
+
+      --warning: #df8e1d; /* yellow */
+      --warning-foreground: #11111b;
+
+      --danger: #d20f39; /* red */
+      --danger-foreground: #eff1f5; /* base */
+
+      /* Component Colors */
+      --segment: #eff1f5; /* base */
+      --segment-foreground: var(--foreground);
+
+      /* Misc Colors */
+      --border: #bcc0cc; /* surface1 */
+      --separator: #acb0be; /* surface2 */
+      --focus: var(--accent);
+      --link: var(--accent);
+    }
+
+    @variant dark {
+      /* Base Colors */
+      --background: #181825; /* mantle */
+      --foreground: #cdd6f4; /* text */
+
+      /* Surface */
+      --surface: #1e1e2e; /* base */
+      --surface-foreground: var(--foreground);
+
+      --surface-secondary: #313244; /* surface0 */
+      --surface-secondary-foreground: var(--foreground);
+
+      --surface-tertiary: #45475a; /* surface1 */
+      --surface-tertiary-foreground: var(--foreground);
+
+      /* Overlay */
+      --overlay: #1e1e2e; /* base */
+      --overlay-foreground: var(--foreground);
+      --backdrop: rgba(17, 17, 27, 0.5); /* crust */
+
+      --muted: #a6adc8; /* subtext0 */
+
+      --default: #313244; /* surface0 */
+      --default-foreground: var(--foreground);
+
+      --fill: color-mix(in oklab, var(--foreground) 9%, transparent);
+      --fill-hover: color-mix(in oklab, var(--foreground) 12%, transparent);
+
+      /* Brand Accent (Mauve) */
+      --accent: #cba6f7; /* mauve */
+      --accent-foreground: #11111b; /* crust */
+
+      /* Form Fields */
+      --field-background: #1e1e2e; /* base */
+      --field-foreground: var(--foreground);
+      --field-placeholder: var(--muted);
+      --field-border: transparent;
+
+      /* Status Colors */
+      --success: #a6e3a1; /* green */
+      --success-foreground: #11111b; /* crust */
+
+      --warning: #f9e2af; /* yellow */
+      --warning-foreground: #11111b; /* crust */
+
+      --danger: #f38ba8; /* red */
+      --danger-foreground: #11111b; /* crust */
+
+      /* Component Colors */
+      --segment: #45475a; /* surface1 */
+      --segment-foreground: var(--foreground);
+
+      /* Misc Colors */
+      --border: #313244; /* surface0 */
+      --separator: #45475a; /* surface1 */
+      --focus: var(--accent);
+      --link: var(--accent);
+    }
+  }
+}
+
+/*
+ * HeroUI Native 1.1.2 renders success/warning ToastAction as Button
+ * variant="tertiary" (which uses --color-default-foreground for text) while
+ * overriding the button background to solid --color-success / --color-warning.
+ * In dark mode (light text on bright pastel) and Latte (dark text on mid
+ * green/yellow), that pair collapses in contrast. Use a tinted surface instead
+ * so --color-default-foreground stays legible in both themes.
+ */
+@layer components {
+  .toast__action--variant-success {
+    background-color: color-mix(in oklab, var(--color-success) 20%, transparent);
+  }
+
+  .toast__action--variant-warning {
+    background-color: color-mix(in oklab, var(--color-warning) 20%, transparent);
+  }
+}
