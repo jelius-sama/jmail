@@ -5,79 +5,93 @@
 
 import "@/app.css";
 
+import {
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+  type Theme,
+} from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
+import { HeroUINativeProvider, useThemeColor } from "heroui-native";
+import { useAtomValue } from "jotai";
+import { useEffect, useMemo } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
+
 import {
-  Button,
-  HeroUINativeProvider,
-  Toast,
-  useToast,
-} from "heroui-native";
+  HomeScreen,
+  SettingsScreen,
+  type RootStackParamList,
+} from "@/src/screen";
+import { themePreferenceAtom } from "@/src/state";
 
 Uniwind.setTheme("dark");
 
-function ToastExample() {
-  const { toast } = useToast();
-  const { theme } = useUniwind();
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
+function AppNavigator() {
+  const preference = useAtomValue(themePreferenceAtom);
+  const { theme } = useUniwind();
   const isDark = theme === "dark";
 
-  return (
-    <View className="gap-4 p-4">
-      <Button
-        variant="secondary"
-        onPress={() => Uniwind.setTheme(isDark ? "light" : "dark")}
-      >
-        Switch to {isDark ? "Catppuccin Latte" : "Catppuccin Mocha"}
-      </Button>
+  const [background, surface, foreground, border, accent, danger] =
+    useThemeColor([
+      "background",
+      "surface",
+      "foreground",
+      "border",
+      "accent",
+      "danger",
+    ]);
 
-      <Button
-        onPress={() =>
-          toast.show({
-            variant: "success",
-            label: "You have upgraded your plan",
-            description: "You can continue using HeroUI Chat",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => hide(),
-          })
-        }
-      >
-        Show Success Toast
-      </Button>
+  useEffect(() => {
+    Uniwind.setTheme(preference);
+  }, [preference]);
 
-      <Button
-        onPress={() =>
-          toast.show({
-            component: (props) => (
-              <Toast variant="accent" {...props}>
-                <Toast.Title>Custom Toast</Toast.Title>
-                <Toast.Description>
-                  This uses a custom component
-                </Toast.Description>
-                <Toast.Action onPress={() => props.hide()}>Undo</Toast.Action>
-                <Toast.Close className="absolute top-0 right-0" />
-              </Toast>
-            ),
-          })
-        }
-      >
-        Show Custom Toast
-      </Button>
-    </View>
-  );
-}
+  const navigationTheme = useMemo<Theme>(() => {
+    const baseTheme = isDark ? DarkTheme : DefaultTheme;
 
-function ThemedShell() {
-  const { theme } = useUniwind();
+    return {
+      ...baseTheme,
+      dark: isDark,
+      colors: {
+        ...baseTheme.colors,
+        primary: accent,
+        background,
+        card: surface,
+        text: foreground,
+        border,
+        notification: danger,
+      },
+    };
+  }, [accent, background, border, danger, foreground, isDark, surface]);
 
   return (
-    <View className="flex-1 items-center justify-center bg-background">
-      <ToastExample />
-      <StatusBar style={theme === "dark" ? "light" : "dark"} />
-    </View>
+    <NavigationContainer theme={navigationTheme}>
+      <Stack.Navigator
+        initialRouteName="Home"
+        screenOptions={{
+          headerStyle: { backgroundColor: surface },
+          headerTintColor: foreground,
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: background },
+        }}
+      >
+        <Stack.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{ title: "Inbox" }}
+        />
+        <Stack.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ title: "Settings" }}
+        />
+      </Stack.Navigator>
+      <StatusBar style={isDark ? "light" : "dark"} />
+    </NavigationContainer>
   );
 }
 
@@ -86,10 +100,9 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <HeroUINativeProvider>
-          <ThemedShell />
+          <AppNavigator />
         </HeroUINativeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
-
