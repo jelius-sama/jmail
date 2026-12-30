@@ -26,7 +26,7 @@ interface RawLogRow {
     details: string | null;
 }
 
-const LOG_DATABASE_NAME = "jmail-logs.db";
+export const APP_DATABASE_NAME = "jmail.db";
 const MAX_LOG_ROWS = 5000;
 const MAX_LOG_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_QUERY_LIMIT = 200;
@@ -66,7 +66,7 @@ function isLogLevel(value: string): value is LogLevel {
 
 function getLogDatabase(): SQLiteDatabase {
     if (logDatabase === null) {
-        const db = openDatabaseSync(LOG_DATABASE_NAME);
+        const db = openDatabaseSync(APP_DATABASE_NAME);
         db.execSync(CREATE_LOGS_TABLE_SQL);
         logDatabase = db;
         pruneLogs(db);

@@ -5,6 +5,7 @@
 
 export { assert } from "./assert";
 export {
+    APP_DATABASE_NAME,
     clearLogs,
     getLogs,
     logDebug,
