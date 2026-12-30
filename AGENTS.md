@@ -1,4 +1,8 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+This is an Expo/React Native mobile application (`jmail`). Prioritize Android and FOSS platforms first, while keeping iOS support working.
+
+## Project conventions
+
+Read [`docs/STYLE.md`](docs/STYLE.md) before writing or editing code.
 
 ## Expo has changed — do not trust your training data
 
@@ -8,11 +12,14 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 2. If the CLI can't find docs for this SDK, use the major version of `expo` in `package.json` to fetch `https://docs.expo.dev/versions/v<major>.0.0/`.
 3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
 
-## Navigation & Routing
+## Navigation & Layout
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
+- Use **`@react-navigation/native`** and **`@react-navigation/native-stack`** configured in `src/main.tsx` (do not use `expo-router`).
+- Keep code organized as:
+    - `src/views/` — reusable app-specific components composed from HeroUI Native.
+    - `src/screen/` — routable screens (home, settings, etc.).
+    - `src/state/` — Jotai state and `expo-sqlite` persistence.
+    - `src/utils/` — shared helpers (`assert`, retained SQLite logger).
 
 ## Expo Services
 
@@ -26,9 +33,9 @@ Docs: https://docs.expo.dev/eas/index.md
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library, run `npx @expo/agent-cli status` to learn whether the app is compatible with Expo Go or needs a development build.
-- Install packages with `npx @expo/agent-cli install <package>`, never with npm, yarn, pnpm, or bun add. It resolves SDK-compatible versions.
-- Before you declare a task done, run `npx @expo/agent-cli typecheck` and `npx @expo/agent-cli lint`.
+- Expo Go only includes its bundled native modules. Stick to Expo Go compatible libraries unless told otherwise. After adding a library, run `npx @expo/agent-cli status` (when available) to confirm Expo Go compatibility.
+- Install packages with `npx @expo/agent-cli install <package>` (or `npx expo install <package>` when the agent CLI is not installed), never with raw `npm install`, `yarn`, `pnpm`, or `bun add` for Expo SDK packages.
+- Before declaring a task done, run `npm run format:check`, `npm run lint`, and `npm run typecheck`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies.
 
 <!-- BEGIN EXPO AGENT CLI MANAGED BLOCK -->

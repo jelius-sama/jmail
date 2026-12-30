@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
@@ -10,36 +10,36 @@ import { createSQLiteJSONStorage } from "./storage";
 export type ThemePreference = "dark" | "light" | "system";
 
 export type ThemeOption = {
-  value: ThemePreference;
-  label: string;
-  description: string;
+    value: ThemePreference;
+    label: string;
+    description: string;
 };
 
 export const THEME_OPTIONS: Array<ThemeOption> = [
-  {
-    value: "dark",
-    label: "Catppuccin Mocha",
-    description: "Dark theme (default)",
-  },
-  {
-    value: "light",
-    label: "Catppuccin Latte",
-    description: "Light theme",
-  },
-  {
-    value: "system",
-    label: "System",
-    description: "Follow device appearance",
-  },
+    {
+        value: "dark",
+        label: "Catppuccin Mocha",
+        description: "Dark theme (default)",
+    },
+    {
+        value: "light",
+        label: "Catppuccin Latte",
+        description: "Light theme",
+    },
+    {
+        value: "system",
+        label: "System",
+        description: "Follow device appearance",
+    },
 ];
 
 function isThemePreference(value: unknown): value is ThemePreference {
-  return value === "dark" || value === "light" || value === "system";
+    return value === "dark" || value === "light" || value === "system";
 }
 
 export const themePreferenceAtom = atomWithStorage<ThemePreference>(
-  "theme-preference",
-  "dark",
-  createSQLiteJSONStorage<ThemePreference>(isThemePreference),
-  { getOnInit: true }
+    "theme-preference",
+    "dark",
+    createSQLiteJSONStorage<ThemePreference>(isThemePreference),
+    { getOnInit: true },
 );
