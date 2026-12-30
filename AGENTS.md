@@ -2,18 +2,7 @@ This is an Expo/React Native mobile application (`jmail`). Prioritize Android an
 
 ## Project conventions
 
-Read [`docs/STYLE.md`](docs/STYLE.md) before writing or editing code. Key rules enforced by ESLint (`eslint.config.js`) and Prettier (`.prettierrc`):
-
-- **License headers:** Every source file must start with `SPDX-License-Identifier: GPL-3.0-or-later`.
-- **Formatting:** 4 spaces, double quotes, semicolons, trailing commas (`all`), print width `100`, no Tailwind class sorting plugin.
-- **No `?` shorthand for `undefined`/nullable:** Ternary (`cond ? a : b`) is allowed. Optional properties/parameters (`?:`), optional chaining (`?.`), nullish coalescing (`??`), and nullish assignment (`??=`) are banned.
-- **Nullable values:** Use `T | null` (not `undefined`) unless an external API requires `undefined`.
-- **Arrays:** Use `Array<T>` and `ReadonlyArray<T>`, never `T[]` or `readonly T[]`.
-- **`interface` vs `type`:** Use `interface` when extending shapes so conflicting keys fail at compile time instead of being merged silently by `type` intersections.
-- **Imports & returns:** Separate `import type` statements, explicit return types on all functions, and `function` declarations instead of `const` arrow functions.
-- **Naming:** `kebab-case` files, `camelCase` identifiers, `UPPER_SNAKE_CASE` constants, `PascalCase` types and React components.
-- **Exports:** Default exports are only allowed in `src/views/**`, `src/screen/**`, and `src/main.tsx`.
-- **Banned APIs:** No `any`, no `enum`, no non-null assertion `!` (use `assert()` from `src/utils`), no `console.*` (use the SQLite logger in `src/utils`), and no `StyleSheet` (use Tailwind/Uniwind classes).
+Read [`docs/STYLE.md`](docs/STYLE.md) before writing or editing code.
 
 ## Expo has changed — do not trust your training data
 

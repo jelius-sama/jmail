@@ -30,7 +30,6 @@ Prettier is the single source of truth for layout (`.prettierrc`):
 - **Semicolons:** always
 - **Trailing commas:** `all`
 - **Line width:** 100 columns
-- **Tailwind classes:** not auto-sorted
 
 Run `npm run format` to format all tracked files.
 
@@ -87,7 +86,7 @@ const labels: readonly string[] = ["INBOX", "Sent"];
 
 ### `interface` vs `type`
 
-Choose based on whether inheritance is involved:
+Choose based on context, expected usage, and performance, for example:
 
 - Use `interface` when extending another shape (`interface Child extends Parent`).
   If `Child` and `Parent` declare the same key with incompatible types,
@@ -105,7 +104,7 @@ interface BaseMessage {
 }
 
 interface SignedMessage extends BaseMessage {
-    signature: string;
+    id: number;
 }
 
 // Bad: silently merges conflicting keys
@@ -151,10 +150,9 @@ const formatAddress = (email: string): string => {
 Inline callbacks (for example `.map(...)` or JSX event handlers) may use arrow
 syntax or named function expressions.
 
-### No `any`, no `enum`, no `!` non-null assertions
+### No `any`, no `!` non-null assertions
 
 - **`any`:** banned. Use concrete types or `unknown` with type guards.
-- **`enum`:** banned. Use string literal unions or `as const` objects.
 - **Non-null assertion (`!`):** banned. Use `assert()` from `src/utils` (or an
   explicit `null` check) so invalid assumptions fail with a clear error message.
 

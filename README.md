@@ -1,21 +1,19 @@
 # jmail
 
-A mobile email client built with Expo, React Native, and HeroUI Native — focused
-on direct IMAP/SMTP accounts, OpenPGP signing, and Web Key Directory lookups.
+A mobile email client built with React Native.
 
 > Android and open platforms come first; iOS support is maintained alongside it.
 
 ## Planned features
 
-- **IMAP & SMTP only:** direct mail server login configured during initial
+- **IMAP & SMTP:** direct mail server login configured during initial
   onboarding and editable from settings.
 - **OpenPGP signing:** import and manage keys to sign outgoing messages.
 - **OpenPGP Web Key Directory (WKD):** support for both direct and advanced
   lookup methods.
-- **Theming:** Catppuccin Mocha (default dark) and Catppuccin Latte (light),
-  both with the Mauve accent, styled via Uniwind and HeroUI Native.
-- **On-device persistence:** local state and structured logs backed by SQLite
-  with automatic retention pruning.
+- **Theming:** Catppuccin Mocha and Catppuccin Latte, both with the Mauve 
+  accent, styled via Uniwind and HeroUI Native.
+- **On-device persistence:** locally synced mail.
 
 ## Development
 
