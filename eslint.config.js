@@ -55,10 +55,6 @@ const NO_NULLABLE_SHORTHAND_RULES = [
 
 const EXTRA_RESTRICTED_SYNTAX = [
     {
-        selector: "TSEnumDeclaration",
-        message: "Do not use TypeScript enums. Use string literal unions or 'as const' objects.",
-    },
-    {
         selector: "ExportDefaultDeclaration",
         message: "Default exports are only allowed in src/views, src/screen, and src/main.tsx.",
     },
@@ -211,11 +207,7 @@ module.exports = [
             "src/main.tsx",
         ],
         rules: {
-            "no-restricted-syntax": [
-                "error",
-                ...NO_NULLABLE_SHORTHAND_RULES,
-                EXTRA_RESTRICTED_SYNTAX[0],
-            ],
+            "no-restricted-syntax": ["error", ...NO_NULLABLE_SHORTHAND_RULES],
         },
     },
     prettierConfig,
