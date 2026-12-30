@@ -4,6 +4,7 @@
  */
 
 export type RootStackParamList = {
+    onboarding: undefined;
     home: undefined;
     settings: undefined;
 };

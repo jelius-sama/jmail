@@ -17,7 +17,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 
-import { HomeScreen, SettingsScreen } from "@/src/screen";
+import { HomeScreen, OnboardingScreen, SettingsScreen } from "@/src/screen";
 import type { RootStackParamList } from "@/src/screen";
 import { themePreferenceAtom } from "@/src/state";
 
@@ -72,6 +72,11 @@ function AppNavigator(): ReactElement {
                     contentStyle: { backgroundColor: background },
                 }}
             >
+                <Stack.Screen
+                    name="onboarding"
+                    component={OnboardingScreen}
+                    options={{ headerShown: false }}
+                />
                 <Stack.Screen name="home" component={HomeScreen} options={{ title: "Inbox" }} />
                 <Stack.Screen
                     name="settings"
