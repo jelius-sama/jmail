@@ -11,7 +11,7 @@ A mobile email client built with React Native.
 - **OpenPGP signing:** import and manage keys to sign outgoing messages.
 - **OpenPGP Web Key Directory (WKD):** support for both direct and advanced
   lookup methods.
-- **Theming:** Catppuccin Mocha and Catppuccin Latte, both with the Mauve 
+- **Theming:** Catppuccin Mocha and Catppuccin Latte, both with the Mauve
   accent, styled via Uniwind and HeroUI Native.
 - **On-device persistence:** locally synced mail.
 
