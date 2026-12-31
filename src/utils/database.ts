@@ -14,13 +14,29 @@ interface Migration {
     up: (db: SQLiteDatabase) => void;
 }
 
-interface UserVersionRow {
-    userVersion: number;
+interface SchemaVersionRow {
+    value: number;
 }
 
 interface TableInfoRow {
     name: string;
 }
+
+// Track app schema version in its own table rather than PRAGMA user_version
+// because expo-sqlite's SQLiteStorage shares jmail.db and owns PRAGMA user_version.
+const CREATE_SCHEMA_META_SQL = `
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY NOT NULL,
+    value INTEGER NOT NULL
+);
+`;
+
+const SELECT_SCHEMA_VERSION_SQL = "SELECT value FROM schema_meta WHERE key = 'version';";
+
+const UPSERT_SCHEMA_VERSION_SQL = `
+INSERT INTO schema_meta (key, value) VALUES ('version', ?)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+`;
 
 const V1_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS logs (
@@ -123,15 +139,14 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
 let appDatabase: SQLiteDatabase | null = null;
 
 function readSchemaVersion(db: SQLiteDatabase): number {
-    const row = db.getFirstSync<UserVersionRow>(
-        "SELECT user_version AS userVersion FROM pragma_user_version;",
-    );
+    db.execSync(CREATE_SCHEMA_META_SQL);
+    const row = db.getFirstSync<SchemaVersionRow>(SELECT_SCHEMA_VERSION_SQL);
 
     if (row === null) {
         return 0;
     }
 
-    return row.userVersion;
+    return row.value;
 }
 
 function runMigrations(db: SQLiteDatabase): void {
@@ -150,7 +165,7 @@ function runMigrations(db: SQLiteDatabase): void {
 
         db.withTransactionSync(function applyMigration(): void {
             migration.up(db);
-            db.execSync(`PRAGMA user_version = ${String(migration.version)};`);
+            db.runSync(UPSERT_SCHEMA_VERSION_SQL, migration.version);
         });
     }
 }

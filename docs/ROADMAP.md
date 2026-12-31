@@ -91,8 +91,9 @@ defined in `src/state/settings.ts`:
 
 ## Platform, storage, and releases
 
-- **SQLite migrations:** centralized versioned migrations (`PRAGMA user_version`,
-  starting at `SCHEMA_VERSION = 1` in `src/utils/database.ts`) are in place;
+- **SQLite migrations:** centralized versioned migrations (`schema_meta` table,
+  starting at `SCHEMA_VERSION = 1` in `src/utils/database.ts`, kept separate
+  from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
   bump the version when adding new tables or columns.
 - **Notifications:** FOSS-friendly new-mail notifications on Android (no
   proprietary push requirement).
