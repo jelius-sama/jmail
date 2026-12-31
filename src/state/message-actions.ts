@@ -24,7 +24,13 @@ import type {
 } from "@/src/mail";
 import { logError } from "@/src/utils";
 
-import { getAccountCredentials, getAccountPgpPrivateKey } from "./account";
+import {
+    clearAccountPgpPassphrase,
+    getAccountCredentials,
+    getAccountPgpPassphrase,
+    getAccountPgpPrivateKey,
+    saveAccountPgpPassphrase,
+} from "./account";
 import type { StoredAccount } from "./account";
 import {
     getCachedMessageBody,
@@ -273,6 +279,7 @@ export async function decryptMessageAction(
     message: StoredMailMessage,
     armoredMessage: string,
     passphrase: string | null,
+    rememberPassphrase: boolean,
     forceRefreshWkd: boolean,
 ): Promise<DecryptedMessageResult> {
     const privateKeyArmored = await getAccountPgpPrivateKey(account.id);
@@ -286,6 +293,10 @@ export async function decryptMessageAction(
         };
     }
 
+    const storedPassphrase = passphrase === null ? await getAccountPgpPassphrase(account.id) : null;
+    const effectivePassphrase = passphrase !== null ? passphrase : storedPassphrase;
+    const usedStoredPassphrase = passphrase === null && storedPassphrase !== null;
+
     const wkdKey = await lookupSenderWkdKeyAction(message.fromAddress, forceRefreshWkd).catch(
         function ignoreWkdError(): null {
             return null;
@@ -296,19 +307,27 @@ export async function decryptMessageAction(
     const decrypted = await decryptPgpEncryptedMessage(
         armoredMessage,
         privateKeyArmored,
-        passphrase,
+        effectivePassphrase,
         verificationKeyBytes,
         wkdKey !== null ? wkdKey.method : null,
         wkdKey !== null ? wkdKey.url : null,
     );
 
     if (decrypted.status !== "decrypted" || decrypted.plaintext === null) {
+        if (usedStoredPassphrase && decrypted.status === "needs-passphrase") {
+            await clearAccountPgpPassphrase(account.id);
+        }
+
         return {
             status: decrypted.status,
             content: null,
             verification: null,
             errorMessage: decrypted.errorMessage,
         };
+    }
+
+    if (rememberPassphrase && passphrase !== null && passphrase.length > 0) {
+        await saveAccountPgpPassphrase(account.id, passphrase);
     }
 
     const content = await parseFullEmailMessage(decrypted.plaintext);

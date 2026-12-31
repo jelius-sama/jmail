@@ -5,13 +5,16 @@
 
 export {
     accountsAtom,
+    clearAccountPgpPassphrase,
     deleteAccount,
     getAccountCredentials,
+    getAccountPgpPassphrase,
     getAccountPgpPrivateKey,
     hasAccountAtom,
     hasValidationErrors,
     listAccounts,
     saveAccount,
+    saveAccountPgpPassphrase,
     validateOnboardingForm,
 } from "./account";
 export type {

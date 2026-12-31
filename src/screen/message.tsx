@@ -12,6 +12,7 @@ import {
     Input,
     Separator,
     Spinner,
+    Switch,
     useThemeColor,
     useToast,
 } from "heroui-native";
@@ -190,6 +191,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     const [passphraseById, setPassphraseById] = useState<ReadonlyMap<string, string>>(
         () => new Map<string, string>(),
     );
+    const [rememberPassphrase, setRememberPassphrase] = useState<boolean>(true);
     const [isActionBusy, setIsActionBusy] = useState<boolean>(false);
     const [tooltipText, setTooltipText] = useState<string | null>(null);
 
@@ -454,6 +456,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
             entry: StoredMailMessage,
             armoredMessage: string,
             passphrase: string | null,
+            shouldRemember: boolean,
             forceRefreshWkd: boolean,
         ): void {
             const accountEntry = accountById.get(entry.accountId);
@@ -470,6 +473,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                 entry,
                 armoredMessage,
                 passphrase,
+                shouldRemember,
                 forceRefreshWkd,
             )
                 .then(function onDecryptResult(result): void {
@@ -562,7 +566,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
             }
 
             autoDecryptAttemptedRef.current.add(entry.id);
-            attemptDecrypt(entry, encrypted.armoredMessage, null, false);
+            attemptDecrypt(entry, encrypted.armoredMessage, null, false, false);
         }
     }, [attemptDecrypt, bodyById, decryptedBodyById, threadMessages]);
 
@@ -704,6 +708,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                 entry,
                 encrypted.armoredMessage,
                 storedPass !== undefined && storedPass.length > 0 ? storedPass : null,
+                false,
                 true,
             );
             setManualWkdIds((prev) => {
@@ -1593,6 +1598,20 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                                         );
                                                                     }}
                                                                 />
+                                                                <View className="flex-row items-center justify-between gap-3 py-0.5">
+                                                                    <Text className="flex-1 text-xs text-muted">
+                                                                        Remember passphrase in
+                                                                        device keystore
+                                                                    </Text>
+                                                                    <Switch
+                                                                        isSelected={
+                                                                            rememberPassphrase
+                                                                        }
+                                                                        onSelectedChange={
+                                                                            setRememberPassphrase
+                                                                        }
+                                                                    />
+                                                                </View>
                                                                 <Button
                                                                     size="sm"
                                                                     onPress={() => {
@@ -1611,6 +1630,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                                                 0
                                                                                 ? passphraseValue
                                                                                 : null,
+                                                                            rememberPassphrase,
                                                                             false,
                                                                         );
                                                                     }}
