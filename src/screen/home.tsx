@@ -17,12 +17,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     accountsAtom,
+    canLoadMoreForFilter,
     filterMessages,
     getAccountBadgeColor,
     INBOX_FOLDER_FILTER,
+    loadMoreMessagesForFilter,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    searchServerForFilter,
     selectedAccountIdAtom,
     syncAllAccounts,
 } from "@/src/state";
@@ -57,6 +60,11 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
     const [searchQuery, setSearchQuery] = useState<string>("");
+    const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+    const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
+    const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
+    const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+    const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
         syncStatus.lastSyncedAt !== null ? syncStatus.lastSyncedAt : initialNowMs;
@@ -114,8 +122,22 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     }, [inboxUnreadByAccount]);
 
     const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(messages, selectedAccountId, INBOX_FOLDER_FILTER, searchQuery);
-    }, [messages, searchQuery, selectedAccountId]);
+        return filterMessages(
+            messages,
+            selectedAccountId,
+            INBOX_FOLDER_FILTER,
+            searchQuery,
+            serverMatchedIds,
+        );
+    }, [messages, searchQuery, selectedAccountId, serverMatchedIds]);
+
+    const hasMoreOlder = useMemo<boolean>(() => {
+        if (searchQuery.trim().length > 0) {
+            return false;
+        }
+
+        return canLoadMoreForFilter(folders, selectedAccountId, INBOX_FOLDER_FILTER);
+    }, [folders, searchQuery, selectedAccountId]);
 
     const selectedAccountLabel =
         selectedAccountId !== null ? accountLabelById.get(selectedAccountId) : undefined;
@@ -124,6 +146,41 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const isManualRefreshing = syncStatus.source === "manual";
     const isSyncing = syncStatus.source !== "idle";
 
+    function handleSearchChange(nextQuery: string): void {
+        setSearchQuery(nextQuery);
+
+        if (nextQuery.trim().length === 0) {
+            setServerMatchedIds(null);
+        }
+    }
+
+    function handleSearchSubmit(): void {
+        const trimmed = searchQuery.trim();
+
+        if (trimmed.length === 0 || isSearchingServer) {
+            return;
+        }
+
+        setIsSearchingServer(true);
+        void searchServerForFilter(
+            accounts,
+            folders,
+            selectedAccountId,
+            INBOX_FOLDER_FILTER,
+            trimmed,
+            function onCacheUpdated(nextFolders, nextMessages): void {
+                setFolders(nextFolders);
+                setMessages(nextMessages);
+            },
+        )
+            .then(function onSearchComplete(matches): void {
+                setServerMatchedIds(matches);
+            })
+            .finally(function onSearchDone(): void {
+                setIsSearchingServer(false);
+            });
+    }
+
     function triggerSync(source: "background" | "manual"): void {
         void syncAllAccounts(accounts, source, {
             onStatusChange: setSyncStatus,
@@ -131,6 +188,34 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 setFolders(nextFolders);
                 setMessages(nextMessages);
             },
+        });
+    }
+
+    function handleLoadMore(): void {
+        if (
+            searchQuery.trim().length > 0 ||
+            isSyncing ||
+            loadingMoreGuardRef.current ||
+            !hasMoreOlder
+        ) {
+            return;
+        }
+
+        loadingMoreGuardRef.current = true;
+        setIsLoadingMore(true);
+
+        void loadMoreMessagesForFilter(
+            accounts,
+            folders,
+            selectedAccountId,
+            INBOX_FOLDER_FILTER,
+            function onCacheUpdated(nextFolders, nextMessages): void {
+                setFolders(nextFolders);
+                setMessages(nextMessages);
+            },
+        ).finally(function onLoadMoreDone(): void {
+            loadingMoreGuardRef.current = false;
+            setIsLoadingMore(false);
         });
     }
 
@@ -180,18 +265,42 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                     </Button>
                 </View>
 
-                <SearchField value={searchQuery} onChange={setSearchQuery}>
-                    <SearchField.Group>
-                        <SearchField.SearchIcon />
-                        <SearchField.Input
-                            placeholder="Search mail"
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            returnKeyType="search"
-                        />
-                        <SearchField.ClearButton />
-                    </SearchField.Group>
-                </SearchField>
+                <View className="gap-1.5">
+                    <SearchField value={searchQuery} onChange={handleSearchChange}>
+                        <SearchField.Group>
+                            <SearchField.SearchIcon />
+                            <SearchField.Input
+                                placeholder="Search mail (from:, to:, sub:, body:)"
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                returnKeyType="search"
+                                onFocus={() => {
+                                    setIsSearchFocused(true);
+                                }}
+                                onBlur={() => {
+                                    setIsSearchFocused(false);
+                                }}
+                                onSubmitEditing={handleSearchSubmit}
+                            />
+                            <SearchField.ClearButton />
+                        </SearchField.Group>
+                    </SearchField>
+                    {isSearchFocused || isSearchingServer ? (
+                        <View className="flex-row items-center gap-2 px-1">
+                            {isSearchingServer ? (
+                                <>
+                                    <Spinner size="sm" color={accent} />
+                                    <Text className="text-xs text-muted">Searching server...</Text>
+                                </>
+                            ) : (
+                                <Text className="text-xs text-muted">
+                                    Syntax: from:&quot;y&quot; to:&quot;x&quot; sub:&quot;z&quot;
+                                    body:&quot;k&quot; is:unread
+                                </Text>
+                            )}
+                        </View>
+                    ) : null}
+                </View>
 
                 <ScrollView
                     horizontal
@@ -204,6 +313,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         color={selectedAccountId === null ? "accent" : "default"}
                         onPress={() => {
                             setSelectedAccountId(null);
+                            setServerMatchedIds(null);
                         }}
                     >
                         <Chip.Label className="font-semibold">All</Chip.Label>
@@ -228,6 +338,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                                 color={isSelected ? "accent" : "default"}
                                 onPress={() => {
                                     setSelectedAccountId(account.id);
+                                    setServerMatchedIds(null);
                                 }}
                             >
                                 <View
@@ -280,6 +391,8 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 contentContainerClassName={
                     visibleMessages.length === 0 ? "flex-1 justify-center px-6 pb-24" : "pb-24"
                 }
+                onEndReachedThreshold={0.4}
+                onEndReached={handleLoadMore}
                 refreshControl={
                     <RefreshControl
                         refreshing={isManualRefreshing}
@@ -302,6 +415,14 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         />
                     );
                 }}
+                ListFooterComponent={
+                    isLoadingMore ? (
+                        <View className="flex-row items-center justify-center gap-2 py-5">
+                            <Spinner size="sm" color={accent} />
+                            <Text className="text-xs text-muted">Loading older messages...</Text>
+                        </View>
+                    ) : undefined
+                }
                 ListEmptyComponent={
                     <View className="items-center gap-3 py-12">
                         <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
@@ -317,14 +438,16 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         </View>
                         <Text className="text-center text-lg font-semibold text-foreground">
                             {searchQuery.trim().length > 0
-                                ? "No matching messages"
+                                ? isSearchingServer
+                                    ? "Searching server..."
+                                    : "No matching messages"
                                 : isSyncing
                                   ? "Syncing your mailbox..."
                                   : "No messages yet"}
                         </Text>
                         <Text className="text-center text-sm text-muted">
                             {searchQuery.trim().length > 0
-                                ? "Try a different sender or subject."
+                                ? "Press Search on the keyboard to check uncached messages on the server."
                                 : "Pull down to sync mail from your IMAP server."}
                         </Text>
                         {searchQuery.trim().length === 0 && !isSyncing ? (

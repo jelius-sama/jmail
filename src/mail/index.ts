@@ -16,6 +16,18 @@ export {
     parseHeaderDate,
 } from "./mime-headers";
 export type { ParsedAddress } from "./mime-headers";
+export {
+    buildImapSearchCriteria,
+    hasActiveSearchTerms,
+    matchesMailSearch,
+    parseMailSearchQuery,
+} from "./search";
+export type {
+    MailSearchField,
+    MailSearchTerm,
+    ParsedMailSearchQuery,
+    SearchableMailMessage,
+} from "./search";
 export { createTcpSmtpTransport } from "./smtp";
 export {
     createUnavailableImapTransport,
@@ -25,11 +37,13 @@ export {
     TransportUnavailableError,
 } from "./transport";
 export type {
+    ImapFolderSearchResult,
     ImapFolderSyncResult,
     ImapFolderSyncState,
     ImapMailbox,
     ImapMessageFlags,
     ImapMessageHeader,
+    ImapOlderMessagesResult,
     ImapSpecialUse,
     ImapSyncAccountResult,
     ImapSyncOptions,

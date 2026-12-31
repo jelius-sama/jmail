@@ -5,16 +5,28 @@
 
 import { atom } from "jotai";
 
-import { createTcpImapTransport } from "@/src/mail";
+import {
+    buildImapSearchCriteria,
+    createTcpImapTransport,
+    hasActiveSearchTerms,
+    matchesMailSearch,
+    parseMailSearchQuery,
+} from "@/src/mail";
 import { logError, logInfo } from "@/src/utils";
 
 import { getAccountCredentials } from "./account";
 import type { StoredAccount } from "./account";
 import {
     applyAccountSyncResults,
+    applyOlderMessagesResult,
+    getCachedUidsSet,
+    getFolderCacheStats,
     getFolderSyncStates,
     listMailFolders,
     listMailMessages,
+    makeMessageId,
+    markFolderOldestReached,
+    upsertFetchedMessages,
 } from "./mail-store";
 import type { StoredMailFolder, StoredMailMessage } from "./mail-store";
 
@@ -45,7 +57,8 @@ export const ACCOUNT_BADGE_COLORS: ReadonlyArray<string> = [
     "#94e2d5", // teal
 ];
 
-const INITIAL_SYNC_LIMIT = 50;
+export const MAIL_PAGE_SIZE = 50;
+const SERVER_SEARCH_LIMIT = 100;
 const AUTO_SYNC_MIN_INTERVAL_MS = 60 * 1000;
 
 export const mailFoldersAtom = atom<Array<StoredMailFolder>>(listMailFolders());
@@ -61,53 +74,122 @@ export function getAccountBadgeColor(index: number): string {
     return ACCOUNT_BADGE_COLORS[index % ACCOUNT_BADGE_COLORS.length];
 }
 
+function compareByDateReceivedDesc(a: StoredMailMessage, b: StoredMailMessage): number {
+    if (b.dateMs !== a.dateMs) {
+        return b.dateMs - a.dateMs;
+    }
+
+    return b.uid - a.uid;
+}
+
 export function filterMessages(
     messages: ReadonlyArray<StoredMailMessage>,
     accountId: string | null,
     filter: FolderFilter,
     query: string,
+    serverMatchedIds: ReadonlySet<string> | null,
 ): Array<StoredMailMessage> {
-    const trimmedQuery = query.trim().toLowerCase();
+    const parsedQuery = parseMailSearchQuery(query);
+    const hasQuery = hasActiveSearchTerms(parsedQuery);
 
-    return messages.filter(function matchesFilter(msg): boolean {
-        if (filter.kind === "mailbox") {
-            if (msg.accountId !== filter.accountId || msg.folderPath !== filter.path) {
-                return false;
-            }
-        } else {
-            if (accountId !== null && msg.accountId !== accountId) {
-                return false;
-            }
-
-            if (filter.special === "starred") {
-                if (!msg.isFlagged) {
+    return messages
+        .filter(function matchesFilter(msg): boolean {
+            if (filter.kind === "mailbox") {
+                if (msg.accountId !== filter.accountId || msg.folderPath !== filter.path) {
                     return false;
                 }
-            } else if (filter.special === "inbox") {
-                if (msg.folderSpecialUse !== "inbox" && msg.folderPath.toUpperCase() !== "INBOX") {
+            } else {
+                if (accountId !== null && msg.accountId !== accountId) {
                     return false;
                 }
-            } else if (msg.folderSpecialUse !== filter.special) {
-                return false;
+
+                if (filter.special === "starred") {
+                    if (!msg.isFlagged) {
+                        return false;
+                    }
+                } else if (filter.special === "inbox") {
+                    if (
+                        msg.folderSpecialUse !== "inbox" &&
+                        msg.folderPath.toUpperCase() !== "INBOX"
+                    ) {
+                        return false;
+                    }
+                } else if (msg.folderSpecialUse !== filter.special) {
+                    return false;
+                }
             }
+
+            if (!hasQuery) {
+                return true;
+            }
+
+            if (serverMatchedIds !== null && serverMatchedIds.has(msg.id)) {
+                return true;
+            }
+
+            return matchesMailSearch(msg, parsedQuery);
+        })
+        .sort(compareByDateReceivedDesc);
+}
+
+export function resolveTargetFolders(
+    folders: ReadonlyArray<StoredMailFolder>,
+    accountId: string | null,
+    filter: FolderFilter,
+): Array<StoredMailFolder> {
+    if (filter.kind === "mailbox") {
+        return folders.filter(
+            (folder) => folder.accountId === filter.accountId && folder.path === filter.path,
+        );
+    }
+
+    if (filter.special === "starred") {
+        return [];
+    }
+
+    return folders.filter(function matchesTarget(folder): boolean {
+        if (!folder.isSelectable) {
+            return false;
         }
 
-        if (trimmedQuery.length === 0) {
+        if (accountId !== null && folder.accountId !== accountId) {
+            return false;
+        }
+
+        if (filter.special === "inbox") {
+            return folder.specialUse === "inbox" || folder.path.toUpperCase() === "INBOX";
+        }
+
+        return folder.specialUse === filter.special;
+    });
+}
+
+export function canLoadMoreForFilter(
+    folders: ReadonlyArray<StoredMailFolder>,
+    accountId: string | null,
+    filter: FolderFilter,
+): boolean {
+    const targets = resolveTargetFolders(folders, accountId, filter);
+
+    for (const folder of targets) {
+        if (folder.oldestReached) {
+            continue;
+        }
+
+        const stats = getFolderCacheStats(folder.accountId, folder.path);
+
+        if (stats.count < folder.totalCount) {
             return true;
         }
+    }
 
-        const hayName = msg.fromName !== null ? msg.fromName.toLowerCase() : "";
-        return (
-            msg.subject.toLowerCase().includes(trimmedQuery) ||
-            msg.fromAddress.toLowerCase().includes(trimmedQuery) ||
-            hayName.includes(trimmedQuery)
-        );
-    });
+    return false;
 }
 
 let inFlightSync: Promise<void> | null = null;
 let activeSyncSource: MailSyncSource = "idle";
 let lastCompletedSyncAt: number | null = null;
+const inFlightLoadMoreKeys = new Set<string>();
 
 export interface SyncCallbacks {
     onStatusChange: (status: MailSyncStatus) => void;
@@ -187,7 +269,7 @@ export function syncAllAccounts(
                     },
                     folderStates,
                     {
-                        initialLimit: INITIAL_SYNC_LIMIT,
+                        initialLimit: MAIL_PAGE_SIZE,
                         syncHeaders: account.cacheHeaders,
                     },
                 );
@@ -231,4 +313,188 @@ export function syncAllAccounts(
     });
 
     return inFlightSync;
+}
+
+export async function loadMoreMessagesForFilter(
+    accounts: ReadonlyArray<StoredAccount>,
+    folders: ReadonlyArray<StoredMailFolder>,
+    accountId: string | null,
+    filter: FolderFilter,
+    onCacheUpdated: (folders: Array<StoredMailFolder>, messages: Array<StoredMailMessage>) => void,
+): Promise<boolean> {
+    const targets = resolveTargetFolders(folders, accountId, filter);
+    const accountById = new Map<string, StoredAccount>();
+
+    for (const account of accounts) {
+        accountById.set(account.id, account);
+    }
+
+    const transport = createTcpImapTransport();
+    let loadedAny = false;
+
+    for (const folder of targets) {
+        if (folder.oldestReached) {
+            continue;
+        }
+
+        const stats = getFolderCacheStats(folder.accountId, folder.path);
+
+        if (stats.count >= folder.totalCount) {
+            markFolderOldestReached(folder.accountId, folder.path, true);
+            loadedAny = true;
+            continue;
+        }
+
+        const key = `${folder.accountId}:${folder.path}`;
+
+        if (inFlightLoadMoreKeys.has(key)) {
+            continue;
+        }
+
+        const account = accountById.get(folder.accountId);
+
+        if (account === undefined) {
+            continue;
+        }
+
+        inFlightLoadMoreKeys.add(key);
+
+        try {
+            const credentials = await getAccountCredentials(account);
+
+            if (credentials === null) {
+                throw new Error(`Missing stored credentials for ${account.email}.`);
+            }
+
+            const result = await transport.fetchOlderMessages(
+                {
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    security: account.imapSecurity,
+                    username: account.imapUsername,
+                    password: credentials.imapPassword,
+                },
+                folder.path,
+                stats.minUid,
+                MAIL_PAGE_SIZE,
+            );
+
+            applyOlderMessagesResult(
+                account.id,
+                folder.path,
+                result.uidValidity,
+                result.uidNext,
+                result.totalCount,
+                result.fetchedMessages,
+                result.hasMore,
+                Date.now(),
+            );
+            loadedAny = true;
+
+            logInfo(
+                "sync",
+                `Loaded older messages for ${folder.path}`,
+                JSON.stringify({
+                    accountId: account.id,
+                    fetchedCount: result.fetchedMessages.length,
+                    hasMore: result.hasMore,
+                }),
+            );
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            logError(
+                "sync",
+                `Failed loading older messages for ${folder.path}`,
+                JSON.stringify({ accountId: account.id, error: message }),
+            );
+        } finally {
+            inFlightLoadMoreKeys.delete(key);
+        }
+    }
+
+    if (loadedAny) {
+        onCacheUpdated(listMailFolders(), listMailMessages());
+    }
+
+    return loadedAny;
+}
+
+export async function searchServerForFilter(
+    accounts: ReadonlyArray<StoredAccount>,
+    folders: ReadonlyArray<StoredMailFolder>,
+    accountId: string | null,
+    filter: FolderFilter,
+    rawQuery: string,
+    onCacheUpdated: (folders: Array<StoredMailFolder>, messages: Array<StoredMailMessage>) => void,
+): Promise<Set<string>> {
+    const matchedIds = new Set<string>();
+    const parsedQuery = parseMailSearchQuery(rawQuery);
+    const criteria = buildImapSearchCriteria(parsedQuery);
+
+    if (criteria === null) {
+        return matchedIds;
+    }
+
+    const targets = resolveTargetFolders(folders, accountId, filter);
+    const accountById = new Map<string, StoredAccount>();
+
+    for (const account of accounts) {
+        accountById.set(account.id, account);
+    }
+
+    const transport = createTcpImapTransport();
+    let fetchedAny = false;
+
+    for (const folder of targets) {
+        const account = accountById.get(folder.accountId);
+
+        if (account === undefined) {
+            continue;
+        }
+
+        try {
+            const credentials = await getAccountCredentials(account);
+
+            if (credentials === null) {
+                continue;
+            }
+
+            const cachedUids = getCachedUidsSet(account.id, folder.path);
+            const result = await transport.searchFolder(
+                {
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    security: account.imapSecurity,
+                    username: account.imapUsername,
+                    password: credentials.imapPassword,
+                },
+                folder.path,
+                criteria,
+                cachedUids,
+                SERVER_SEARCH_LIMIT,
+            );
+
+            if (result.fetchedMessages.length > 0) {
+                upsertFetchedMessages(account.id, folder.path, result.fetchedMessages);
+                fetchedAny = true;
+            }
+
+            for (const uid of result.matchingUids) {
+                matchedIds.add(makeMessageId(account.id, folder.path, uid));
+            }
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            logError(
+                "search",
+                `Server search failed for ${folder.path}`,
+                JSON.stringify({ accountId: account.id, error: message }),
+            );
+        }
+    }
+
+    if (fetchedAny) {
+        onCacheUpdated(listMailFolders(), listMailMessages());
+    }
+
+    return matchedIds;
 }

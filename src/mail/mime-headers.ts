@@ -386,18 +386,20 @@ export function parseAddress(rawValue: string | null): ParsedAddress {
 }
 
 export function parseHeaderDate(rawDate: string | null, internalDate: string | null): number {
-    if (rawDate !== null && rawDate.trim().length > 0) {
-        const parsed = Date.parse(rawDate.trim());
+    // Prefer IMAP INTERNALDATE (date received by the server) so mail is always
+    // ordered by arrival time; fall back to the sender's Date header if absent.
+    if (internalDate !== null && internalDate.trim().length > 0) {
+        // IMAP INTERNALDATE looks like "31-Dec-2026 10:15:00 +0000"
+        const normalized = internalDate.trim().replace(/-/g, " ");
+        const parsed = Date.parse(normalized);
 
         if (!Number.isNaN(parsed)) {
             return parsed;
         }
     }
 
-    if (internalDate !== null && internalDate.trim().length > 0) {
-        // IMAP INTERNALDATE looks like "31-Dec-2026 10:15:00 +0000"
-        const normalized = internalDate.trim().replace(/-/g, " ");
-        const parsed = Date.parse(normalized);
+    if (rawDate !== null && rawDate.trim().length > 0) {
+        const parsed = Date.parse(rawDate.trim());
 
         if (!Number.isNaN(parsed)) {
             return parsed;

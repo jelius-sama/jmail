@@ -13,11 +13,14 @@ import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 
 import {
     accountsAtom,
+    canLoadMoreForFilter,
     filterMessages,
     getAccountBadgeColor,
+    loadMoreMessagesForFilter,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    searchServerForFilter,
     syncAllAccounts,
 } from "@/src/state";
 import type { StoredMailMessage } from "@/src/state";
@@ -32,11 +35,17 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
     const listRef = useRef<FlatList<StoredMailMessage>>(null);
     const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
+    const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
     const [syncStatus, setSyncStatus] = useAtom(mailSyncStatusAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
     const [searchQuery, setSearchQuery] = useState<string>("");
+    const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
+    const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
+    const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
+    const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+    const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
         syncStatus.lastSyncedAt !== null ? syncStatus.lastSyncedAt : initialNowMs;
@@ -59,12 +68,55 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
     }, [accounts]);
 
     const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(messages, accountId, filter, searchQuery);
-    }, [accountId, filter, messages, searchQuery]);
+        return filterMessages(messages, accountId, filter, searchQuery, serverMatchedIds);
+    }, [accountId, filter, messages, searchQuery, serverMatchedIds]);
+
+    const hasMoreOlder = useMemo<boolean>(() => {
+        if (searchQuery.trim().length > 0) {
+            return false;
+        }
+
+        return canLoadMoreForFilter(folders, accountId, filter);
+    }, [accountId, filter, folders, searchQuery]);
 
     const isBackgroundSyncing = syncStatus.source === "background";
     const isManualRefreshing = syncStatus.source === "manual";
     const isSyncing = syncStatus.source !== "idle";
+
+    function handleSearchChange(nextQuery: string): void {
+        setSearchQuery(nextQuery);
+
+        if (nextQuery.trim().length === 0) {
+            setServerMatchedIds(null);
+        }
+    }
+
+    function handleSearchSubmit(): void {
+        const trimmed = searchQuery.trim();
+
+        if (trimmed.length === 0 || isSearchingServer) {
+            return;
+        }
+
+        setIsSearchingServer(true);
+        void searchServerForFilter(
+            accounts,
+            folders,
+            accountId,
+            filter,
+            trimmed,
+            function onCacheUpdated(nextFolders, nextMessages): void {
+                setFolders(nextFolders);
+                setMessages(nextMessages);
+            },
+        )
+            .then(function onSearchComplete(matches): void {
+                setServerMatchedIds(matches);
+            })
+            .finally(function onSearchDone(): void {
+                setIsSearchingServer(false);
+            });
+    }
 
     function triggerSync(source: "background" | "manual"): void {
         void syncAllAccounts(accounts, source, {
@@ -73,6 +125,34 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
                 setFolders(nextFolders);
                 setMessages(nextMessages);
             },
+        });
+    }
+
+    function handleLoadMore(): void {
+        if (
+            searchQuery.trim().length > 0 ||
+            isSyncing ||
+            loadingMoreGuardRef.current ||
+            !hasMoreOlder
+        ) {
+            return;
+        }
+
+        loadingMoreGuardRef.current = true;
+        setIsLoadingMore(true);
+
+        void loadMoreMessagesForFilter(
+            accounts,
+            folders,
+            accountId,
+            filter,
+            function onCacheUpdated(nextFolders, nextMessages): void {
+                setFolders(nextFolders);
+                setMessages(nextMessages);
+            },
+        ).finally(function onLoadMoreDone(): void {
+            loadingMoreGuardRef.current = false;
+            setIsLoadingMore(false);
         });
     }
 
@@ -91,18 +171,42 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
     return (
         <View className="flex-1 bg-background">
             <View className="gap-2.5 border-b border-border px-4 pt-2 pb-3">
-                <SearchField value={searchQuery} onChange={setSearchQuery}>
-                    <SearchField.Group>
-                        <SearchField.SearchIcon />
-                        <SearchField.Input
-                            placeholder={`Search ${route.params.title}`}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            returnKeyType="search"
-                        />
-                        <SearchField.ClearButton />
-                    </SearchField.Group>
-                </SearchField>
+                <View className="gap-1.5">
+                    <SearchField value={searchQuery} onChange={handleSearchChange}>
+                        <SearchField.Group>
+                            <SearchField.SearchIcon />
+                            <SearchField.Input
+                                placeholder={`Search ${route.params.title}`}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                returnKeyType="search"
+                                onFocus={() => {
+                                    setIsSearchFocused(true);
+                                }}
+                                onBlur={() => {
+                                    setIsSearchFocused(false);
+                                }}
+                                onSubmitEditing={handleSearchSubmit}
+                            />
+                            <SearchField.ClearButton />
+                        </SearchField.Group>
+                    </SearchField>
+                    {isSearchFocused || isSearchingServer ? (
+                        <View className="flex-row items-center gap-2 px-1">
+                            {isSearchingServer ? (
+                                <>
+                                    <Spinner size="sm" color={accent} />
+                                    <Text className="text-xs text-muted">Searching server...</Text>
+                                </>
+                            ) : (
+                                <Text className="text-xs text-muted">
+                                    Syntax: from:&quot;y&quot; to:&quot;x&quot; sub:&quot;z&quot;
+                                    body:&quot;k&quot; is:unread
+                                </Text>
+                            )}
+                        </View>
+                    ) : null}
+                </View>
 
                 {isBackgroundSyncing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
@@ -133,6 +237,8 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
                 contentContainerClassName={
                     visibleMessages.length === 0 ? "flex-1 justify-center px-6 pb-8" : "pb-8"
                 }
+                onEndReachedThreshold={0.4}
+                onEndReached={handleLoadMore}
                 refreshControl={
                     <RefreshControl
                         refreshing={isManualRefreshing}
@@ -155,6 +261,14 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
                         />
                     );
                 }}
+                ListFooterComponent={
+                    isLoadingMore ? (
+                        <View className="flex-row items-center justify-center gap-2 py-5">
+                            <Spinner size="sm" color={accent} />
+                            <Text className="text-xs text-muted">Loading older messages...</Text>
+                        </View>
+                    ) : undefined
+                }
                 ListEmptyComponent={
                     <View className="items-center gap-3 py-12">
                         <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
@@ -170,14 +284,16 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
                         </View>
                         <Text className="text-center text-lg font-semibold text-foreground">
                             {searchQuery.trim().length > 0
-                                ? "No matching messages"
+                                ? isSearchingServer
+                                    ? "Searching server..."
+                                    : "No matching messages"
                                 : isSyncing
                                   ? "Syncing your mailbox..."
                                   : "No cached messages"}
                         </Text>
                         <Text className="text-center text-sm text-muted">
                             {searchQuery.trim().length > 0
-                                ? "Try a different sender or subject."
+                                ? "Press Search on the keyboard to check uncached messages on the server."
                                 : "Pull down to refresh this folder from IMAP."}
                         </Text>
                         {searchQuery.trim().length === 0 && !isSyncing ? (
