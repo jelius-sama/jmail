@@ -16,14 +16,26 @@ interface TcpSocketsNativeBridge {
 }
 
 interface PendingLineReader {
+    kind: "line";
     resolve: (line: string) => void;
     reject: (error: Error) => void;
     timerId: ReturnType<typeof setTimeout>;
 }
 
+interface PendingBytesReader {
+    kind: "bytes";
+    byteCount: number;
+    resolve: (text: string) => void;
+    reject: (error: Error) => void;
+    timerId: ReturnType<typeof setTimeout>;
+}
+
+type PendingReader = PendingLineReader | PendingBytesReader;
+
 export interface LineSocket {
     sendLine: (line: string) => void;
     readLine: (step: string) => Promise<string>;
+    readUtf8Bytes: (byteCount: number, step: string) => Promise<string>;
     prepareForStartTls: () => void;
     upgradeToTls: (host: string) => Promise<void>;
     close: () => void;
@@ -56,13 +68,56 @@ function toUtf8String(chunk: string | { toString: (encoding: string) => string }
     return chunk.toString("utf8");
 }
 
+function sliceUtf8Bytes(
+    buffer: string,
+    targetByteCount: number,
+): { taken: string; rest: string } | null {
+    if (targetByteCount <= 0) {
+        return { taken: "", rest: buffer };
+    }
+
+    let bytesSeen = 0;
+    let index = 0;
+
+    while (index < buffer.length && bytesSeen < targetByteCount) {
+        const codePoint = buffer.codePointAt(index);
+
+        if (codePoint === undefined) {
+            break;
+        }
+
+        let charBytes = 1;
+        let charUnits = 1;
+
+        if (codePoint > 0xffff) {
+            charBytes = 4;
+            charUnits = 2;
+        } else if (codePoint > 0x7ff) {
+            charBytes = 3;
+        } else if (codePoint > 0x7f) {
+            charBytes = 2;
+        }
+
+        bytesSeen += charBytes;
+        index += charUnits;
+    }
+
+    if (bytesSeen < targetByteCount) {
+        return null;
+    }
+
+    return {
+        taken: buffer.slice(0, index),
+        rest: buffer.slice(index),
+    };
+}
+
 function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): LineSocket {
     let activeSocket: RawSocket = initialSocket;
     let receiveBuffer = "";
     let closedError: Error | null = null;
     let pausedForStartTls = false;
-    const queuedLines: Array<string> = [];
-    const pendingReaders: Array<PendingLineReader> = [];
+    const pendingReaders: Array<PendingReader> = [];
 
     function failAllReaders(error: Error): void {
         closedError = error;
@@ -77,24 +132,44 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
         }
     }
 
+    function takeNextLine(): string | null {
+        const newlineIndex = receiveBuffer.indexOf("\n");
+
+        if (newlineIndex === -1) {
+            return null;
+        }
+
+        const rawLine = receiveBuffer.slice(0, newlineIndex);
+        receiveBuffer = receiveBuffer.slice(newlineIndex + 1);
+        return rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    }
+
     function drainBuffer(): void {
-        let newlineIndex = receiveBuffer.indexOf("\n");
+        while (pendingReaders.length > 0) {
+            const reader = pendingReaders[0];
 
-        while (newlineIndex !== -1) {
-            const rawLine = receiveBuffer.slice(0, newlineIndex);
-            receiveBuffer = receiveBuffer.slice(newlineIndex + 1);
-            const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+            if (reader.kind === "line") {
+                const line = takeNextLine();
 
-            const reader = pendingReaders.shift();
+                if (line === null) {
+                    return;
+                }
 
-            if (reader !== undefined) {
+                pendingReaders.shift();
                 clearTimeout(reader.timerId);
                 reader.resolve(line);
             } else {
-                queuedLines.push(line);
-            }
+                const sliced = sliceUtf8Bytes(receiveBuffer, reader.byteCount);
 
-            newlineIndex = receiveBuffer.indexOf("\n");
+                if (sliced === null) {
+                    return;
+                }
+
+                receiveBuffer = sliced.rest;
+                pendingReaders.shift();
+                clearTimeout(reader.timerId);
+                reader.resolve(sliced.taken);
+            }
         }
     }
 
@@ -127,10 +202,12 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
         },
 
         readLine(step: string): Promise<string> {
-            const queued = queuedLines.shift();
+            if (pendingReaders.length === 0) {
+                const ready = takeNextLine();
 
-            if (queued !== undefined) {
-                return Promise.resolve(queued);
+                if (ready !== null) {
+                    return Promise.resolve(ready);
+                }
             }
 
             if (closedError !== null) {
@@ -152,7 +229,40 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
                     );
                 }, timeoutMs);
 
-                pendingReaders.push({ resolve, reject, timerId });
+                pendingReaders.push({ kind: "line", resolve, reject, timerId });
+            });
+        },
+
+        readUtf8Bytes(byteCount: number, step: string): Promise<string> {
+            if (pendingReaders.length === 0) {
+                const sliced = sliceUtf8Bytes(receiveBuffer, byteCount);
+
+                if (sliced !== null) {
+                    receiveBuffer = sliced.rest;
+                    return Promise.resolve(sliced.taken);
+                }
+            }
+
+            if (closedError !== null) {
+                return Promise.reject(closedError);
+            }
+
+            return new Promise<string>((resolve, reject) => {
+                const timerId = setTimeout(() => {
+                    const index = pendingReaders.findIndex((entry) => entry.resolve === resolve);
+
+                    if (index !== -1) {
+                        pendingReaders.splice(index, 1);
+                    }
+
+                    reject(
+                        new Error(
+                            `Timed out reading literal payload during ${step} (${String(timeoutMs)}ms).`,
+                        ),
+                    );
+                }, timeoutMs);
+
+                pendingReaders.push({ kind: "bytes", byteCount, resolve, reject, timerId });
             });
         },
 
@@ -187,7 +297,6 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
             previousSocket.removeAllListeners("close");
             previousSocket._unregisterEvents();
             receiveBuffer = "";
-            queuedLines.length = 0;
 
             return new Promise<void>((resolve, reject) => {
                 let settled = false;

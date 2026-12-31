@@ -3,8 +3,14 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+export type MainTabParamList = {
+    mail: undefined;
+    folders: undefined;
+    settings: undefined;
+};
+
 export type RootStackParamList = {
     onboarding: undefined;
-    home: undefined;
+    main: undefined;
     settings: undefined;
 };
