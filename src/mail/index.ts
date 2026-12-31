@@ -3,8 +3,17 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+export { parseCalendarEvent } from "./calendar";
+export type { CalendarEvent } from "./calendar";
 export { colorizePlainTextEmail } from "./colorize";
 export type { ColorizedLine, ColorizedLineKind } from "./colorize";
+export {
+    buildSandboxedEmailDocument,
+    detectRemoteImagesInHtml,
+    sanitizeEmailHtml,
+    stripHtmlToPlainText,
+} from "./html-email";
+export type { HtmlEmailRenderOptions } from "./html-email";
 export { createTcpImapTransport } from "./imap";
 export { openLineSocket } from "./line-socket";
 export type { LineSocket } from "./line-socket";
@@ -16,6 +25,8 @@ export {
     parseHeaderDate,
 } from "./mime-headers";
 export type { ParsedAddress } from "./mime-headers";
+export { parseFullEmailMessage } from "./mime-parser";
+export type { ParsedAttachment, ParsedEmailContent, ParsedPgpSignatureInfo } from "./mime-parser";
 export {
     buildImapSearchCriteria,
     hasActiveSearchTerms,
@@ -37,6 +48,7 @@ export {
     TransportUnavailableError,
 } from "./transport";
 export type {
+    ImapFlagPatch,
     ImapFolderSearchResult,
     ImapFolderSyncResult,
     ImapFolderSyncState,
