@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#242436" />
+      <stop offset="100%" stop-color="#181825" />
+    </linearGradient>
+
+    
+    <linearGradient id="faded-mauve" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4c3d64" />
+      <stop offset="100%" stop-color="#3f3354" />
+    </linearGradient>
+
+    
+    <linearGradient id="mauve" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#cba6f7" />
+      <stop offset="100%" stop-color="#b48ef0" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="0" y="0" width="512" height="512" fill="url(#bg)" />
+
+  
+  <g transform="translate(128, 160)">
+    
+    <rect x="0" y="0" width="256" height="192" rx="32" fill="url(#mauve)" />
+
+    
+    <path d="M 0 32 A 32 32 0 0 1 32 0 L 224 0 A 32 32 0 0 1 256 32 L 256 52 L 140 128 Q 128 136 116 128 L 0 52 Z" fill="url(#faded-mauve)" />
+
+    
+    <path d="M 0 52 L 116 128 Q 128 136 140 128 L 256 52" fill="none" stroke="#1e1e2e" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>
