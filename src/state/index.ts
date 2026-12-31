@@ -22,6 +22,29 @@ export type {
     StoredAccount,
 } from "./account";
 export {
+    applyAccountSyncResults,
+    deleteMailForAccount,
+    getFolderSyncStates,
+    listMailFolders,
+    listMailMessages,
+} from "./mail-store";
+export type { StoredMailFolder, StoredMailMessage } from "./mail-store";
+export {
+    ACCOUNT_BADGE_COLORS,
+    DEFAULT_FOLDER_FILTER,
+    filterMessages,
+    getAccountBadgeColor,
+    getFolderFilterTitle,
+    mailFoldersAtom,
+    mailMessagesAtom,
+    mailSyncStatusAtom,
+    selectedAccountIdAtom,
+    selectedFolderFilterAtom,
+    shouldRunAutoSync,
+    syncAllAccounts,
+} from "./mail-sync";
+export type { FolderFilter, MailSyncStatus, SyncCallbacks } from "./mail-sync";
+export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,
     DEFAULT_MIME_FILTERS,

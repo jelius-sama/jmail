@@ -4,17 +4,31 @@
  */
 
 import { Button, Card, useToast } from "heroui-native";
-import { useAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { accountsAtom, deleteAccount } from "@/src/state";
+import {
+    accountsAtom,
+    DEFAULT_FOLDER_FILTER,
+    deleteAccount,
+    mailFoldersAtom,
+    mailMessagesAtom,
+    selectedAccountIdAtom,
+    selectedFolderFilterAtom,
+} from "@/src/state";
 import { logError } from "@/src/utils";
 import { ThemeSelector } from "@/src/views";
 
 export function SettingsScreen(): ReactElement {
+    const insets = useSafeAreaInsets();
     const [accounts, setAccounts] = useAtom(accountsAtom);
+    const setFolders = useSetAtom(mailFoldersAtom);
+    const setMessages = useSetAtom(mailMessagesAtom);
+    const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
+    const setFolderFilter = useSetAtom(selectedFolderFilterAtom);
     const { toast } = useToast();
     const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
@@ -27,11 +41,15 @@ export function SettingsScreen(): ReactElement {
             }
 
             setAccounts([]);
+            setFolders([]);
+            setMessages([]);
+            setSelectedAccountId(null);
+            setFolderFilter(DEFAULT_FOLDER_FILTER);
 
             toast.show({
                 variant: "default",
                 label: "Logged out",
-                description: "Removed saved accounts and credentials from this device.",
+                description: "Removed saved accounts, cached mail, and credentials.",
                 actionLabel: "Close",
                 onActionPress: ({ hide }) => {
                     hide();
@@ -60,9 +78,20 @@ export function SettingsScreen(): ReactElement {
             : accounts.length === 1
               ? `Signed in as ${accounts[0].email}.`
               : `${String(accounts.length)} accounts signed in.`;
+    const headerTopPadding = accounts.length > 0 ? Math.max(insets.top, 12) : 12;
 
     return (
-        <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-4 p-4">
+        <ScrollView
+            className="flex-1 bg-background"
+            contentContainerClassName="gap-4 px-4 pb-8"
+            style={{ paddingTop: headerTopPadding }}
+        >
+            {accounts.length > 0 ? (
+                <View className="pt-2">
+                    <Text className="text-3xl font-bold text-foreground">Settings</Text>
+                </View>
+            ) : null}
+
             <ThemeSelector />
 
             <Card>
@@ -91,3 +120,5 @@ export function SettingsScreen(): ReactElement {
         </ScrollView>
     );
 }
+
+export default SettingsScreen;

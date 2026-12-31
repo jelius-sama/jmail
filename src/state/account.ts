@@ -14,6 +14,7 @@ import type { MailSecurity } from "@/src/mail";
 import { APP_DATABASE_NAME, logInfo } from "@/src/utils";
 import type { ServerFieldErrors, ServerFormState } from "@/src/views";
 
+import { deleteMailForAccount } from "./mail-store";
 import { DEFAULT_ACCOUNT_SETTINGS } from "./settings";
 
 export interface StoredAccount {
@@ -395,6 +396,7 @@ export async function getAccountPgpPrivateKey(accountId: string): Promise<string
 export async function deleteAccount(accountId: string): Promise<void> {
     const db = getAccountsDatabase();
     db.runSync(DELETE_ACCOUNT_SQL, accountId);
+    deleteMailForAccount(accountId);
     await deleteItemAsync(imapPasswordKey(accountId));
     await deleteItemAsync(smtpPasswordKey(accountId));
     await deleteItemAsync(pgpPrivateKeyStorageKey(accountId));
