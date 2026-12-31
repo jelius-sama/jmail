@@ -12,7 +12,9 @@ There are two CI pipelines:
 - **Release builds (Forgejo Actions):** `.forgejo/workflows/release.yml` runs on
   version tag pushes (`v*`) on self-hosted Forgejo `ubuntu-latest` runners and
   publishes the Android `.apk` with `SHA256SUMS.txt`. Official releases do
-  **not** ship an `.ipa`.
+  **not** ship an `.ipa` because Apple's App Store terms violates GPLv3 license
+  (`GPL-3.0-or-later`). Users who still want to run `jmail` on an iPhone must
+  compile, sign, and install it themselves at their own discretion.
 
 ## Branch and CI cycle
 
@@ -61,8 +63,11 @@ git push origin v0.1.0
 
 `.forgejo/workflows/release.yml` extracts the annotated tag message, builds the
 release Android APK (`arm64-v8a`), generates `SHA256SUMS.txt`, and attaches both
-to the Forgejo release. iOS `.ipa` files are only built for the `staging`
-testing track on the GitHub mirror.
+to the Forgejo release. Official releases do **not** ship an iOS `.ipa` because
+Apple's App Store terms violates GPLv3. Anyone who still wants to install `jmail`
+on an iPhone must compile, sign, and install it at their own discretion.
+Unsigned `.ipa` artifacts are only produced on the `staging` testing track on
+the GitHub mirror.
 
 ## Local checks and prerequisites
 
