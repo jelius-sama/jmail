@@ -3,6 +3,9 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+// Must run before any mail/MIME module evaluates (postal-mime needs TextEncoder/TextDecoder).
+import "@/src/utils/web-globals";
+
 import { registerRootComponent } from "expo";
 import App from "@/src/main";
 

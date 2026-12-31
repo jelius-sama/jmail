@@ -31,6 +31,7 @@ export {
     decodeBase64ToUint8Array,
     encodeBytesToBase64,
     formatFingerprint,
+    hasWebCryptoSubtle,
     inspectPublicKeyBytes,
     verifyPgpSignedContent,
 } from "./pgp";
