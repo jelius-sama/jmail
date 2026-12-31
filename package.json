@@ -8,6 +8,7 @@
         "@react-navigation/bottom-tabs": "^7.24.0",
         "@react-navigation/native": "^7.5.5",
         "@react-navigation/native-stack": "^7.22.0",
+        "encoding-japanese": "^2.5.0",
         "expo": "~58.1.5",
         "expo-blur": "~58.0.7",
         "expo-crypto": "~58.0.9",

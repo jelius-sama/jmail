@@ -3,12 +3,22 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+import { convert } from "encoding-japanese";
+import type { Encoding } from "encoding-japanese";
+
 export interface ParsedAddress {
     name: string | null;
     address: string;
 }
 
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// Unicode mappings for Windows-1252 bytes 0x80..0x9F (all other bytes match Latin-1).
+const WINDOWS_1252_EXTRA: ReadonlyArray<number> = [
+    0x20ac, 0x0081, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039,
+    0x0152, 0x008d, 0x017d, 0x008f, 0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x009d, 0x017e, 0x0178,
+];
 
 function decodeBase64ToBytes(input: string): Array<number> {
     const cleaned = input.replace(/[\r\n\s=]+/g, "");
@@ -109,48 +119,194 @@ function decodeLatin1Bytes(bytes: Array<number>): string {
     return result;
 }
 
+function decodeWindows1252Bytes(bytes: Array<number>): string {
+    let result = "";
+
+    for (const byte of bytes) {
+        if (byte >= 0x80 && byte <= 0x9f) {
+            result += String.fromCharCode(WINDOWS_1252_EXTRA[byte - 0x80]);
+        } else {
+            result += String.fromCharCode(byte);
+        }
+    }
+
+    return result;
+}
+
+function resolveJapaneseEncoding(normalizedCharset: string): Encoding | null {
+    if (
+        normalizedCharset === "iso-2022-jp" ||
+        normalizedCharset === "iso-2022-jp-2" ||
+        normalizedCharset === "csiso2022jp" ||
+        normalizedCharset === "jis"
+    ) {
+        return "JIS";
+    }
+
+    if (
+        normalizedCharset === "shift_jis" ||
+        normalizedCharset === "shift-jis" ||
+        normalizedCharset === "sjis" ||
+        normalizedCharset === "x-sjis" ||
+        normalizedCharset === "csshiftjis" ||
+        normalizedCharset === "windows-31j" ||
+        normalizedCharset === "cp932" ||
+        normalizedCharset === "ms_kanji"
+    ) {
+        return "SJIS";
+    }
+
+    if (
+        normalizedCharset === "euc-jp" ||
+        normalizedCharset === "eucjp" ||
+        normalizedCharset === "x-euc-jp" ||
+        normalizedCharset === "cseucpkdfmtjapanese"
+    ) {
+        return "EUCJP";
+    }
+
+    return null;
+}
+
+function tryTextDecoder(bytes: Array<number>, normalizedCharset: string): string | null {
+    if (typeof TextDecoder === "undefined") {
+        return null;
+    }
+
+    try {
+        const decoder = new TextDecoder(normalizedCharset);
+        return decoder.decode(new Uint8Array(bytes));
+    } catch {
+        return null;
+    }
+}
+
 function decodeBytesWithCharset(bytes: Array<number>, charset: string): string {
     const normalized = charset.trim().toLowerCase();
+
+    if (normalized === "utf-8" || normalized === "utf8") {
+        return decodeUtf8Bytes(bytes);
+    }
+
+    if (normalized === "windows-1252" || normalized === "cp1252") {
+        return decodeWindows1252Bytes(bytes);
+    }
 
     if (
         normalized === "iso-8859-1" ||
         normalized === "latin1" ||
         normalized === "latin-1" ||
-        normalized === "windows-1252" ||
         normalized === "us-ascii" ||
         normalized === "ascii"
     ) {
         return decodeLatin1Bytes(bytes);
     }
 
+    const japaneseEncoding = resolveJapaneseEncoding(normalized);
+
+    if (japaneseEncoding !== null) {
+        return convert(bytes, {
+            to: "UNICODE",
+            from: japaneseEncoding,
+            type: "string",
+        });
+    }
+
+    const runtimeDecoded = tryTextDecoder(bytes, normalized);
+
+    if (runtimeDecoded !== null) {
+        return runtimeDecoded;
+    }
+
     return decodeUtf8Bytes(bytes);
 }
 
-const ADJACENT_ENCODED_WORDS = /(\?=)\s+(=\?)/g;
+function hasRawIso2022JpEscape(text: string): boolean {
+    const esc = String.fromCharCode(0x1b);
+    return text.includes(`${esc}$B`) || text.includes(`${esc}$@`) || text.includes(`${esc}(B`);
+}
+
+function decodeRawIso2022JpIfPresent(text: string): string {
+    if (!hasRawIso2022JpEscape(text)) {
+        return text;
+    }
+
+    const bytes: Array<number> = [];
+
+    for (let i = 0; i < text.length; i += 1) {
+        bytes.push(text.charCodeAt(i) & 0xff);
+    }
+
+    return convert(bytes, {
+        to: "UNICODE",
+        from: "JIS",
+        type: "string",
+    });
+}
+
 const ENCODED_WORD_PATTERN = /=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g;
 
 export function decodeMimeEncodedWords(raw: string): string {
     if (!raw.includes("=?")) {
-        return raw;
+        return decodeRawIso2022JpIfPresent(raw);
     }
 
-    const collapsed = raw.replace(ADJACENT_ENCODED_WORDS, "$1$2");
+    let result = "";
+    let lastIndex = 0;
+    let pendingCharset: string | null = null;
+    let pendingBytes: Array<number> = [];
 
-    return collapsed.replace(
-        ENCODED_WORD_PATTERN,
-        function replaceEncodedWord(
-            _match: string,
-            charset: string,
-            encoding: string,
-            payload: string,
-        ): string {
-            const bytes =
-                encoding.toUpperCase() === "B"
-                    ? decodeBase64ToBytes(payload)
-                    : decodeQuotedPrintableWordToBytes(payload);
-            return decodeBytesWithCharset(bytes, charset);
-        },
-    );
+    function flushPending(): void {
+        if (pendingCharset !== null) {
+            result += decodeBytesWithCharset(pendingBytes, pendingCharset);
+            pendingCharset = null;
+            pendingBytes = [];
+        }
+    }
+
+    ENCODED_WORD_PATTERN.lastIndex = 0;
+    let match = ENCODED_WORD_PATTERN.exec(raw);
+
+    while (match !== null) {
+        const gap = raw.slice(lastIndex, match.index);
+        const charset = match[1].trim().toLowerCase();
+        const encoding = match[2].toUpperCase();
+        const payload = match[3];
+        const wordBytes =
+            encoding === "B"
+                ? decodeBase64ToBytes(payload)
+                : decodeQuotedPrintableWordToBytes(payload);
+
+        const isWhitespaceOnlyGap = gap.trim().length === 0;
+
+        if (pendingCharset !== null && isWhitespaceOnlyGap && pendingCharset === charset) {
+            // Merge adjacent encoded words with the same charset so stateful encodings
+            // (such as ISO-2022-JP) and split UTF-8 byte sequences decode intact.
+            for (const byte of wordBytes) {
+                pendingBytes.push(byte);
+            }
+        } else {
+            flushPending();
+
+            if (!isWhitespaceOnlyGap || result.length === 0) {
+                result += decodeRawIso2022JpIfPresent(gap);
+            }
+
+            pendingCharset = charset;
+            pendingBytes = wordBytes;
+        }
+
+        lastIndex = match.index + match[0].length;
+        match = ENCODED_WORD_PATTERN.exec(raw);
+    }
+
+    flushPending();
+
+    if (lastIndex < raw.length) {
+        result += decodeRawIso2022JpIfPresent(raw.slice(lastIndex));
+    }
+
+    return result;
 }
 
 export function parseHeaderBlock(rawHeaders: string): Map<string, string> {
