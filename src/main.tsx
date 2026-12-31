@@ -65,6 +65,7 @@ function AppNavigator(): ReactElement {
     return (
         <NavigationContainer theme={navigationTheme}>
             <Stack.Navigator
+                key={hasAccount ? "signed-in" : "signed-out"}
                 initialRouteName={hasAccount ? "home" : "onboarding"}
                 screenOptions={{
                     headerStyle: { backgroundColor: surface },

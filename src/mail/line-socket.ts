@@ -3,11 +3,17 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+import { NativeModules, Platform } from "react-native";
 import TcpSocket from "react-native-tcp-socket";
 
 import type { MailSecurity } from "./transport";
 
 type RawSocket = TcpSocket.Socket;
+
+interface TcpSocketsNativeBridge {
+    pause: (socketId: number) => void;
+    resume: (socketId: number) => void;
+}
 
 interface PendingLineReader {
     resolve: (line: string) => void;
@@ -18,11 +24,29 @@ interface PendingLineReader {
 export interface LineSocket {
     sendLine: (line: string) => void;
     readLine: (step: string) => Promise<string>;
+    prepareForStartTls: () => void;
     upgradeToTls: (host: string) => Promise<void>;
     close: () => void;
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
+
+function getNativeTcpSockets(): TcpSocketsNativeBridge | null {
+    const rawModules: Record<string, unknown> = NativeModules;
+    const candidate = rawModules["TcpSockets"];
+
+    if (typeof candidate !== "object" || candidate === null) {
+        return null;
+    }
+
+    const record = candidate as Record<string, unknown>;
+
+    if (typeof record["pause"] === "function" && typeof record["resume"] === "function") {
+        return candidate as TcpSocketsNativeBridge;
+    }
+
+    return null;
+}
 
 function toUtf8String(chunk: string | { toString: (encoding: string) => string }): string {
     if (typeof chunk === "string") {
@@ -36,6 +60,7 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
     let activeSocket: RawSocket = initialSocket;
     let receiveBuffer = "";
     let closedError: Error | null = null;
+    let pausedForStartTls = false;
     const queuedLines: Array<string> = [];
     const pendingReaders: Array<PendingLineReader> = [];
 
@@ -131,12 +156,32 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
             });
         },
 
+        // On iOS, react-native-tcp-socket's GCDAsyncSocket re-arms readDataWithTimeout:-1
+        // after every didReadData unless _paused is true. Because GCDAsyncSocket queues
+        // startTLS: behind pending reads, leaving a read in flight deadlocks STARTTLS.
+        // Calling native pause() directly (without setting JS _paused) lets the STARTTLS
+        // server reply reach JS while preventing the next read from being queued ahead of
+        // startTLS:. Android reads before checking pause, so guard this to iOS only.
+        prepareForStartTls(): void {
+            if (Platform.OS !== "ios") {
+                return;
+            }
+
+            const nativeSockets = getNativeTcpSockets();
+
+            if (nativeSockets !== null) {
+                nativeSockets.pause(activeSocket._id);
+                pausedForStartTls = true;
+            }
+        },
+
         upgradeToTls(host: string): Promise<void> {
             if (closedError !== null) {
                 return Promise.reject(closedError);
             }
 
             const previousSocket = activeSocket;
+            const socketId = previousSocket._id;
             previousSocket.removeAllListeners("data");
             previousSocket.removeAllListeners("error");
             previousSocket.removeAllListeners("close");
@@ -167,8 +212,17 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
                 activeSocket = tlsSocket;
                 attachListeners(tlsSocket);
 
-                // react-native-tcp-socket upgrades synchronously on the native side
-                // inside the TLSSocket constructor without emitting a second secureConnect.
+                if (pausedForStartTls) {
+                    const nativeSockets = getNativeTcpSockets();
+
+                    if (nativeSockets !== null) {
+                        // Re-arm readDataWithTimeout:-1 now that startTLS: is queued ahead of it.
+                        nativeSockets.resume(socketId);
+                    }
+
+                    pausedForStartTls = false;
+                }
+
                 settled = true;
                 clearTimeout(timerId);
                 resolve();

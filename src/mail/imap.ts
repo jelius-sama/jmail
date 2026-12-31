@@ -60,6 +60,7 @@ export function createTcpImapTransport(): ImapTransport {
 
                 if (endpoint.security === "starttls") {
                     const startTlsTag = nextTag();
+                    socket.prepareForStartTls();
                     socket.sendLine(`${startTlsTag} STARTTLS`);
                     const startTlsResponse = await readTaggedResponse(
                         socket,
