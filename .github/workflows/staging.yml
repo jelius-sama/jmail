@@ -64,16 +64,6 @@ jobs:
                   distribution: temurin
                   java-version: 17
 
-            - name: Cache Gradle
-              uses: actions/cache@v4
-              with:
-                  path: |
-                      ~/.gradle/caches
-                      ~/.gradle/wrapper
-                  key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
-                  restore-keys: |
-                      gradle-${{ runner.os }}-
-
             - name: Install Android SDK components
               run: |
                   SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -96,10 +86,25 @@ jobs:
                   CI: "1"
               run: npx expo prebuild --platform android --no-install
 
-            - name: Build release APK
+            - name: Cache Gradle and NDK build outputs
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                      android/app/.cxx
+                  key: android-build-${{ runner.os }}-arm64-${{ hashFiles('package-lock.json', 'app.json') }}
+                  restore-keys: |
+                      android-build-${{ runner.os }}-arm64-
+
+            - name: Build release APK (arm64-v8a)
               run: |
                   cd android
-                  ./gradlew assembleRelease --no-daemon
+                  ./gradlew assembleRelease \
+                      -PreactNativeArchitectures=arm64-v8a \
+                      --build-cache \
+                      --parallel \
+                      --no-daemon
 
             - name: Package APK artifact
               run: |
@@ -175,8 +180,8 @@ jobs:
                   IPA_NAME="jmail-staging-${SHORT_SHA}-unsigned.ipa"
                   cd ios
                   xcodebuild \
-                      -workspace jmail.xcworkspace \
-                      -scheme jmail \
+                      -workspace Jmail.xcworkspace \
+                      -scheme Jmail \
                       -configuration Release \
                       -sdk iphoneos \
                       -derivedDataPath build \
@@ -185,7 +190,7 @@ jobs:
                       CODE_SIGNING_REQUIRED=NO \
                       CODE_SIGNING_IDENTITY=""
                   mkdir -p ../release Payload
-                  cp -R build/Build/Products/Release-iphoneos/jmail.app Payload/
+                  cp -R build/Build/Products/Release-iphoneos/Jmail.app Payload/
                   zip -qr "../release/${IPA_NAME}" Payload
                   rm -rf Payload
                   cd ../release
