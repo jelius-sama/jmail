@@ -7,6 +7,7 @@ import {
     createTcpImapTransport,
     decodeBase64ToUint8Array,
     encodeBytesToBase64,
+    hasWebCryptoSubtle,
     inspectPublicKeyBytes,
     lookupWkdKey,
     parseFullEmailMessage,
@@ -174,13 +175,15 @@ export async function lookupSenderWkdKeyAction(
     let fingerprint: string | null = null;
     let userIds: Array<string> = [];
 
-    try {
-        const summary = await inspectPublicKeyBytes(result.keyBytes);
-        fingerprint = summary.fingerprint;
-        userIds = summary.userIds;
-    } catch (error: unknown) {
-        const details = error instanceof Error ? error.message : String(error);
-        logError("wkd", `Failed inspecting WKD key for ${normalized}`, details);
+    if (hasWebCryptoSubtle()) {
+        try {
+            const summary = await inspectPublicKeyBytes(result.keyBytes);
+            fingerprint = summary.fingerprint;
+            userIds = summary.userIds;
+        } catch (error: unknown) {
+            const details = error instanceof Error ? error.message : String(error);
+            logError("wkd", `Failed inspecting WKD key for ${normalized}`, details);
+        }
     }
 
     const stored: StoredWkdKey = {

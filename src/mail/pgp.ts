@@ -4,7 +4,6 @@
  */
 
 import { getRandomValues } from "expo-crypto";
-import { createMessage, readCleartextMessage, readKey, readSignature, verify } from "openpgp";
 
 import type { ParsedPgpSignatureInfo } from "./mime-parser";
 import type { WkdLookupMethod } from "./wkd";
@@ -29,6 +28,8 @@ export interface PgpVerificationResult {
 }
 
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const WEBCRYPTO_MISSING_MESSAGE =
+    "OpenPGP verification requires WebCrypto (crypto.subtle), which is not available in Hermes yet.";
 
 let cryptoReady = false;
 
@@ -48,6 +49,18 @@ function ensureWebCryptoRandom(): void {
     }
 
     cryptoReady = true;
+}
+
+export function hasWebCryptoSubtle(): boolean {
+    const scope = globalThis as unknown as {
+        crypto: { subtle: unknown } | undefined;
+    };
+
+    if (scope.crypto === undefined) {
+        return false;
+    }
+
+    return typeof scope.crypto.subtle === "object" && scope.crypto.subtle !== null;
 }
 
 export function encodeBytesToBase64(bytes: Uint8Array): string {
@@ -112,7 +125,14 @@ export async function inspectPublicKeyBytes(
     binaryKey: Uint8Array,
 ): Promise<ParsedPublicKeySummary> {
     ensureWebCryptoRandom();
-    const key = await readKey({ binaryKey });
+
+    if (!hasWebCryptoSubtle()) {
+        throw new Error(WEBCRYPTO_MISSING_MESSAGE);
+    }
+
+    // Dynamic import prevents openpgp v6 from calling crypto.subtle at app startup.
+    const openpgp = await import("openpgp");
+    const key = await openpgp.readKey({ binaryKey });
     const fingerprint = key.getFingerprint().toUpperCase();
     const keyId = fingerprint.slice(-16);
     const userIds = key.getUserIDs();
@@ -136,15 +156,35 @@ export async function verifyPgpSignedContent(
 ): Promise<PgpVerificationResult> {
     ensureWebCryptoRandom();
 
+    if (!hasWebCryptoSubtle()) {
+        const wkdNote =
+            wkdMethod !== null
+                ? ` WKD key was found (${wkdMethod}), but cannot be verified yet.`
+                : "";
+        return {
+            status: "error",
+            kind: signed.kind,
+            fingerprint: null,
+            keyId: null,
+            userIds: [],
+            wkdMethod,
+            wkdUrl,
+            errorMessage: `${WEBCRYPTO_MISSING_MESSAGE}${wkdNote}`,
+        };
+    }
+
     try {
-        const key = await readKey({ binaryKey: publicKeyBytes });
+        const openpgp = await import("openpgp");
+        const key = await openpgp.readKey({ binaryKey: publicKeyBytes });
         const fingerprint = key.getFingerprint().toUpperCase();
         const keyId = fingerprint.slice(-16);
         const userIds = key.getUserIDs();
 
         if (signed.kind === "inline") {
-            const message = await readCleartextMessage({ cleartextMessage: signed.signedText });
-            const result = await verify({
+            const message = await openpgp.readCleartextMessage({
+                cleartextMessage: signed.signedText,
+            });
+            const result = await openpgp.verify({
                 message,
                 verificationKeys: key.toPublic(),
             });
@@ -198,9 +238,11 @@ export async function verifyPgpSignedContent(
         }
 
         const canonicalBody = canonicalizeCrlf(signed.signedText);
-        const message = await createMessage({ text: canonicalBody });
-        const signature = await readSignature({ armoredSignature: signed.signatureArmored });
-        const result = await verify({
+        const message = await openpgp.createMessage({ text: canonicalBody });
+        const signature = await openpgp.readSignature({
+            armoredSignature: signed.signatureArmored,
+        });
+        const result = await openpgp.verify({
             message,
             signature,
             verificationKeys: key.toPublic(),
