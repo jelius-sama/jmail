@@ -1,0 +1,15 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
+ */
+
+export { colorizePlainTextEmail } from "./colorize";
+export type { ColorizedLine, ColorizedLineKind } from "./colorize";
+export {
+    createUnavailableImapTransport,
+    createUnavailableSmtpTransport,
+    TransportUnavailableError,
+} from "./transport";
+export type { ImapTransport, MailServerEndpoint, SmtpTransport } from "./transport";
+export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "./wkd";
+export type { WkdLookupMethod, WkdLookupResult, WkdLookupUrls } from "./wkd";

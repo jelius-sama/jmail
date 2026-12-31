@@ -9,6 +9,7 @@ export { ServerCredentialsFields } from "./server-credentials-fields";
 export type {
     ServerCredentialsFieldsProps,
     ServerCredentialsToggle,
+    ServerFieldErrors,
     ServerFormState,
 } from "./server-credentials-fields";
 export { ThemeSelector } from "./theme-selector";
