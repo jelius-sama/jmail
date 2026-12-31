@@ -4,14 +4,6 @@
  */
 
 export { assert } from "./assert";
-export {
-    APP_DATABASE_NAME,
-    clearLogs,
-    getLogs,
-    logDebug,
-    logError,
-    logInfo,
-    logWarn,
-    type LogEntry,
-    type LogLevel,
-} from "./logger";
+export { APP_DATABASE_NAME, getAppDatabase, SCHEMA_VERSION } from "./database";
+export { clearLogs, getLogs, logDebug, logError, logInfo, logWarn } from "./logger";
+export type { LogEntry, LogLevel } from "./logger";
