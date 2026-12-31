@@ -42,12 +42,17 @@ function normalizeMessageId(raw: string | null): string | null {
     return angleMatch !== null ? angleMatch[1].trim() : trimmed;
 }
 
+const REPLY_FORWARD_PREFIX = /^(?:re|fwd|fw)\s*:\s*/i;
+
+function isReplyOrForwardSubject(rawSubject: string): boolean {
+    return REPLY_FORWARD_PREFIX.test(rawSubject.trim());
+}
+
 function normalizeSubjectForThreading(rawSubject: string): string {
     let subject = rawSubject.trim();
-    const prefixPattern = /^(?:re|fwd|fw)\s*:\s*/i;
 
-    while (prefixPattern.test(subject)) {
-        subject = subject.replace(prefixPattern, "").trim();
+    while (REPLY_FORWARD_PREFIX.test(subject)) {
+        subject = subject.replace(REPLY_FORWARD_PREFIX, "").trim();
     }
 
     return subject.toLowerCase();
@@ -102,7 +107,8 @@ export function groupMessagesIntoThreads<T extends ThreadableMessage>(
     }
 
     const byMessageId = new Map<string, number>();
-    const bySubjectKey = new Map<string, number>();
+    const standaloneBySubject = new Map<string, Array<number>>();
+    const replyBySubject = new Map<string, number>();
 
     for (let i = 0; i < messages.length; i += 1) {
         const msg = messages[i];
@@ -120,6 +126,7 @@ export function groupMessagesIntoThreads<T extends ThreadableMessage>(
         }
     }
 
+    // Pass 1: link explicit Message-ID / In-Reply-To relationships.
     for (let i = 0; i < messages.length; i += 1) {
         const msg = messages[i];
         const replyTo = normalizeMessageId(msg.inReplyTo);
@@ -137,15 +144,51 @@ export function groupMessagesIntoThreads<T extends ThreadableMessage>(
 
         const normalizedSubject = normalizeSubjectForThreading(msg.subject);
 
-        if (normalizedSubject.length > 0 && normalizedSubject !== "(no subject)") {
-            const subjectKey = `${msg.accountId}:${normalizedSubject}`;
-            const existing = bySubjectKey.get(subjectKey);
+        if (normalizedSubject.length === 0 || normalizedSubject === "(no subject)") {
+            continue;
+        }
 
-            if (existing !== undefined) {
-                union(existing, i);
+        const subjectKey = `${msg.accountId}:${normalizedSubject}`;
+
+        if (!isReplyOrForwardSubject(msg.subject)) {
+            const list = standaloneBySubject.get(subjectKey);
+
+            if (list !== undefined) {
+                list.push(i);
             } else {
-                bySubjectKey.set(subjectKey, i);
+                standaloneBySubject.set(subjectKey, [i]);
             }
+        }
+    }
+
+    // Pass 2: only fall back to normalized subject for explicit Re:/Fwd:/Fw:
+    // messages, never merging unrelated standalone emails that share a title.
+    for (let i = 0; i < messages.length; i += 1) {
+        const msg = messages[i];
+
+        if (!isReplyOrForwardSubject(msg.subject)) {
+            continue;
+        }
+
+        const normalizedSubject = normalizeSubjectForThreading(msg.subject);
+
+        if (normalizedSubject.length === 0 || normalizedSubject === "(no subject)") {
+            continue;
+        }
+
+        const subjectKey = `${msg.accountId}:${normalizedSubject}`;
+        const existingReply = replyBySubject.get(subjectKey);
+
+        if (existingReply !== undefined) {
+            union(existingReply, i);
+        } else {
+            replyBySubject.set(subjectKey, i);
+        }
+
+        const standalones = standaloneBySubject.get(subjectKey);
+
+        if (standalones !== undefined && standalones.length === 1) {
+            union(standalones[0], i);
         }
     }
 
@@ -217,8 +260,12 @@ export function findThreadMessagesForId<T extends ThreadableMessage>(
         return [];
     }
 
-    const sameAccount = allMessages.filter((msg) => msg.accountId === target.accountId);
-    const threads = groupMessagesIntoThreads(sameAccount);
+    // Stay scoped to the message's own account and folder so messages in
+    // Sent/Archive/Trash are never mixed into an Inbox conversation view.
+    const sameFolder = allMessages.filter(
+        (msg) => msg.accountId === target.accountId && msg.folderPath === target.folderPath,
+    );
+    const threads = groupMessagesIntoThreads(sameFolder);
 
     for (const thread of threads) {
         if (thread.messages.some((msg) => msg.id === targetMessageId)) {
