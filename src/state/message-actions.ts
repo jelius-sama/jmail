@@ -3,21 +3,41 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-import { createTcpImapTransport, parseFullEmailMessage } from "@/src/mail";
-import type { ImapFlagPatch, MailServerEndpoint } from "@/src/mail";
+import {
+    createTcpImapTransport,
+    decodeBase64ToUint8Array,
+    encodeBytesToBase64,
+    inspectPublicKeyBytes,
+    lookupWkdKey,
+    parseFullEmailMessage,
+    verifyPgpSignedContent,
+} from "@/src/mail";
+import type {
+    ImapFlagPatch,
+    MailServerEndpoint,
+    ParsedPgpSignatureInfo,
+    PgpVerificationResult,
+} from "@/src/mail";
 import { logError } from "@/src/utils";
 
 import { getAccountCredentials } from "./account";
 import type { StoredAccount } from "./account";
 import {
     getCachedMessageBody,
+    getCachedWkdKey,
     listMailFolders,
     listMailMessages,
     removeLocalMessage,
     saveCachedMessageBody,
+    saveCachedWkdKey,
     updateLocalMessageFlags,
 } from "./mail-store";
-import type { StoredMailFolder, StoredMailMessage, StoredMessageBody } from "./mail-store";
+import type {
+    StoredMailFolder,
+    StoredMailMessage,
+    StoredMessageBody,
+    StoredWkdKey,
+} from "./mail-store";
 
 async function buildEndpoint(account: StoredAccount): Promise<MailServerEndpoint> {
     const credentials = await getAccountCredentials(account);
@@ -125,4 +145,90 @@ export async function deleteMessageAction(
     removeLocalMessage(account.id, message.folderPath, message.uid);
     onCacheUpdated(listMailFolders(), listMailMessages());
     return movedToTrash;
+}
+
+export async function lookupSenderWkdKeyAction(
+    email: string,
+    forceRefresh: boolean,
+): Promise<StoredWkdKey | null> {
+    const normalized = email.trim().toLowerCase();
+
+    if (normalized.length === 0 || !normalized.includes("@")) {
+        return null;
+    }
+
+    if (!forceRefresh) {
+        const cached = getCachedWkdKey(normalized);
+
+        if (cached !== null) {
+            return cached;
+        }
+    }
+
+    const result = await lookupWkdKey(normalized);
+
+    if (result === null) {
+        return null;
+    }
+
+    let fingerprint: string | null = null;
+    let userIds: Array<string> = [];
+
+    try {
+        const summary = await inspectPublicKeyBytes(result.keyBytes);
+        fingerprint = summary.fingerprint;
+        userIds = summary.userIds;
+    } catch (error: unknown) {
+        const details = error instanceof Error ? error.message : String(error);
+        logError("wkd", `Failed inspecting WKD key for ${normalized}`, details);
+    }
+
+    const stored: StoredWkdKey = {
+        email: normalized,
+        method: result.method,
+        url: result.url,
+        keyBase64: encodeBytesToBase64(result.keyBytes),
+        fingerprint,
+        userIds,
+        fetchedAt: Date.now(),
+    };
+    saveCachedWkdKey(stored);
+    return stored;
+}
+
+export async function verifyMessagePgpAction(
+    senderEmail: string,
+    pgpSigned: ParsedPgpSignatureInfo | null,
+    forceRefreshWkd: boolean,
+): Promise<PgpVerificationResult> {
+    if (pgpSigned === null) {
+        return {
+            status: "unsigned",
+            kind: null,
+            fingerprint: null,
+            keyId: null,
+            userIds: [],
+            wkdMethod: null,
+            wkdUrl: null,
+            errorMessage: null,
+        };
+    }
+
+    const wkdKey = await lookupSenderWkdKeyAction(senderEmail, forceRefreshWkd);
+
+    if (wkdKey === null) {
+        return {
+            status: "no-key",
+            kind: pgpSigned.kind,
+            fingerprint: null,
+            keyId: null,
+            userIds: [],
+            wkdMethod: null,
+            wkdUrl: null,
+            errorMessage: null,
+        };
+    }
+
+    const keyBytes = decodeBase64ToUint8Array(wkdKey.keyBase64);
+    return verifyPgpSignedContent(pgpSigned, keyBytes, wkdKey.method, wkdKey.url);
 }

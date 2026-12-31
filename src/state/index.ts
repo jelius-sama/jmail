@@ -68,7 +68,9 @@ export {
     archiveMessageAction,
     deleteMessageAction,
     loadMessageBody,
+    lookupSenderWkdKeyAction,
     setMessageFlagsAction,
+    verifyMessagePgpAction,
 } from "./message-actions";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
