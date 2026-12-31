@@ -205,6 +205,43 @@ LEFT JOIN mail_folders f
 ORDER BY m.date_ms DESC, m.uid DESC;
 `;
 
+const SELECT_MESSAGES_NEEDING_PREFETCH_SQL = `
+SELECT
+    m.id,
+    m.account_id AS accountId,
+    m.folder_path AS folderPath,
+    f.special_use AS folderSpecialUse,
+    m.uid,
+    m.message_id AS messageId,
+    m.from_name AS fromName,
+    m.from_address AS fromAddress,
+    m.to_addresses AS toAddresses,
+    m.subject,
+    m.snippet,
+    m.date_ms AS dateMs,
+    m.size_bytes AS sizeBytes,
+    m.is_seen AS isSeen,
+    m.is_flagged AS isFlagged,
+    m.is_answered AS isAnswered,
+    m.is_draft AS isDraft,
+    m.has_attachment_hint AS hasAttachmentHint,
+    m.in_reply_to AS inReplyTo
+FROM mail_messages m
+LEFT JOIN mail_folders f
+    ON f.account_id = m.account_id AND f.path = m.folder_path
+LEFT JOIN message_bodies b
+    ON b.message_id = m.id
+WHERE m.account_id = ?
+    AND b.message_id IS NULL
+    AND m.size_bytes <= ?
+    AND (f.special_use = 'inbox' OR UPPER(m.folder_path) = 'INBOX' OR m.is_seen = 0)
+ORDER BY m.is_seen ASC,
+    CASE WHEN f.special_use = 'inbox' OR UPPER(m.folder_path) = 'INBOX' THEN 0 ELSE 1 END ASC,
+    m.date_ms DESC,
+    m.uid DESC
+LIMIT ?;
+`;
+
 const SELECT_FOLDER_SYNC_STATES_SQL = `
 SELECT
     f.path,
@@ -506,6 +543,21 @@ export function listMailFolders(): Array<StoredMailFolder> {
 export function listMailMessages(): Array<StoredMailMessage> {
     const db = getMailDatabase();
     const rows = db.getAllSync<RawMessageRow>(SELECT_MESSAGES_SQL);
+    return rows.map(mapMessageRow);
+}
+
+export function listMessagesNeedingBodyPrefetch(
+    accountId: string,
+    limit: number,
+    maxSizeBytes: number,
+): Array<StoredMailMessage> {
+    const db = getMailDatabase();
+    const rows = db.getAllSync<RawMessageRow>(
+        SELECT_MESSAGES_NEEDING_PREFETCH_SQL,
+        accountId,
+        maxSizeBytes,
+        limit,
+    );
     return rows.map(mapMessageRow);
 }
 

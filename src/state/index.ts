@@ -22,6 +22,18 @@ export type {
     StoredAccount,
 } from "./account";
 export {
+    BACKGROUND_SYNC_TASK_NAME,
+    registerBackgroundSyncAsync,
+    unregisterBackgroundSyncAsync,
+} from "./background-sync";
+export {
+    PREFETCH_BACKGROUND_BATCH_LIMIT,
+    PREFETCH_BATCH_LIMIT,
+    PREFETCH_MAX_SIZE_BYTES,
+    prefetchRecentMessageBodies,
+} from "./mail-prefetch";
+export type { PrefetchOptions } from "./mail-prefetch";
+export {
     applyAccountSyncResults,
     applyOlderMessagesResult,
     deleteMailForAccount,
@@ -32,6 +44,7 @@ export {
     getFolderSyncStates,
     listMailFolders,
     listMailMessages,
+    listMessagesNeedingBodyPrefetch,
     makeMessageId,
     markFolderOldestReached,
     removeLocalMessage,
