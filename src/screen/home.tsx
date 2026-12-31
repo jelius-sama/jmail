@@ -9,7 +9,6 @@ import { useScrollToTop } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Button, Chip, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
-import type { BottomSheetRef } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -33,7 +32,7 @@ import {
     syncAllAccounts,
 } from "@/src/state";
 import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
-import { MessageActionsSheet, MessageRow } from "@/src/views";
+import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
 import { runMessageQuickAction } from "./message-quick-action";
@@ -57,7 +56,6 @@ function formatSyncTime(timestampMs: number): string {
 export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
-    const actionSheetRef = useRef<BottomSheetRef | null>(null);
     useScrollToTop(listRef);
 
     const { toast } = useToast();
@@ -73,7 +71,6 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
     const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-    const [actionMessage, setActionMessage] = useState<StoredMailMessage | null>(null);
     const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
@@ -242,15 +239,6 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         navigation.navigate("message", {
             messageId: message.id,
             subject: message.subject,
-        });
-    }
-
-    function handleMessageLongPress(message: StoredMailMessage): void {
-        setActionMessage(message);
-        requestAnimationFrame(() => {
-            if (actionSheetRef.current !== null) {
-                void actionSheetRef.current.present();
-            }
         });
     }
 
@@ -448,7 +436,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                             hasFlagged={item.hasFlagged}
                             hasAttachment={item.hasAttachmentHint}
                             onPress={handleMessagePress}
-                            onLongPress={handleMessageLongPress}
+                            onAction={handleQuickAction}
                         />
                     );
                 }}
@@ -511,12 +499,6 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 <Ionicons name="create-outline" size={20} color={accentForeground} />
                 <Text className="text-base font-semibold text-accent-foreground">Compose</Text>
             </Pressable>
-
-            <MessageActionsSheet
-                sheetRef={actionSheetRef}
-                message={actionMessage}
-                onAction={handleQuickAction}
-            />
         </View>
     );
 }

@@ -6,7 +6,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Button, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
-import type { BottomSheetRef } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -27,7 +26,7 @@ import {
     syncAllAccounts,
 } from "@/src/state";
 import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
-import { MessageActionsSheet, MessageRow } from "@/src/views";
+import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
 import { runMessageQuickAction } from "./message-quick-action";
@@ -42,7 +41,6 @@ export function FolderMessagesScreen({
     const { filter, accountId } = route.params;
     const { toast } = useToast();
     const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
-    const actionSheetRef = useRef<BottomSheetRef | null>(null);
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
@@ -54,7 +52,6 @@ export function FolderMessagesScreen({
     const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
     const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-    const [actionMessage, setActionMessage] = useState<StoredMailMessage | null>(null);
     const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
@@ -182,15 +179,6 @@ export function FolderMessagesScreen({
         });
     }
 
-    function handleMessageLongPress(message: StoredMailMessage): void {
-        setActionMessage(message);
-        requestAnimationFrame(() => {
-            if (actionSheetRef.current !== null) {
-                void actionSheetRef.current.present();
-            }
-        });
-    }
-
     function handleQuickAction(action: MessageQuickAction, message: StoredMailMessage): void {
         void runMessageQuickAction(action, message, {
             accounts,
@@ -294,7 +282,7 @@ export function FolderMessagesScreen({
                             hasFlagged={item.hasFlagged}
                             hasAttachment={item.hasAttachmentHint}
                             onPress={handleMessagePress}
-                            onLongPress={handleMessageLongPress}
+                            onAction={handleQuickAction}
                         />
                     );
                 }}
@@ -347,11 +335,6 @@ export function FolderMessagesScreen({
                         ) : null}
                     </View>
                 }
-            />
-            <MessageActionsSheet
-                sheetRef={actionSheetRef}
-                message={actionMessage}
-                onAction={handleQuickAction}
             />
         </View>
     );
