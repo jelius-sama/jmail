@@ -11,6 +11,8 @@ export { ColorizedEmailBody } from "./colorized-email-body";
 export type { ColorizedEmailBodyProps } from "./colorized-email-body";
 export { HtmlEmailBody } from "./html-email-body";
 export type { HtmlEmailBodyProps } from "./html-email-body";
+export { MessageActionsSheet } from "./message-actions-sheet";
+export type { MessageActionsSheetProps, MessageQuickAction } from "./message-actions-sheet";
 export { MessageRow } from "./message-row";
 export type { MessageRowProps } from "./message-row";
 export { PgpStatusBanner } from "./pgp-status-banner";

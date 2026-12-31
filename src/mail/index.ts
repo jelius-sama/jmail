@@ -49,6 +49,8 @@ export type {
     SearchableMailMessage,
 } from "./search";
 export { createTcpSmtpTransport } from "./smtp";
+export { findThreadMessagesForId, groupMessagesIntoThreads } from "./threads";
+export type { MailThread, ThreadableMessage } from "./threads";
 export {
     createUnavailableImapTransport,
     createUnavailableSmtpTransport,

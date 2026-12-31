@@ -69,6 +69,7 @@ export {
     deleteMessageAction,
     loadMessageBody,
     lookupSenderWkdKeyAction,
+    moveMessageToInboxAction,
     setMessageFlagsAction,
     verifyMessagePgpAction,
 } from "./message-actions";

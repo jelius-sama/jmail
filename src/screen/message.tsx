@@ -7,11 +7,14 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Button, Card, Chip, Separator, Spinner, useThemeColor, useToast } from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo, useState } from "react";
-import type { ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import type { ScrollViewInstance } from "react-native";
+import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { findThreadMessagesForId } from "@/src/mail";
 import type { PgpVerificationResult } from "@/src/mail";
 import {
     accountsAtom,
@@ -23,10 +26,17 @@ import {
     mailFoldersAtom,
     mailMessagesAtom,
     mailSettingsAtom,
+    moveMessageToInboxAction,
     setMessageFlagsAction,
     verifyMessagePgpAction,
 } from "@/src/state";
-import type { StoredMessageBody, StoredWkdKey } from "@/src/state";
+import type {
+    StoredAccount,
+    StoredMailFolder,
+    StoredMailMessage,
+    StoredMessageBody,
+    StoredWkdKey,
+} from "@/src/state";
 import { logError } from "@/src/utils";
 import {
     AttachmentList,
@@ -38,9 +48,21 @@ import {
 
 import type { FoldersStackParamList, MailStackParamList } from "./types";
 
+type IoniconName = ComponentProps<typeof Ionicons>["name"];
+
 type MessageScreenProps =
     | NativeStackScreenProps<MailStackParamList, "message">
     | NativeStackScreenProps<FoldersStackParamList, "message">;
+
+interface TopActionConfig {
+    id: "star" | "read" | "move" | "delete";
+    icon: IoniconName;
+    label: string;
+    tooltip: string;
+    color: string;
+}
+
+const EXPAND_TRANSITION = LinearTransition.springify().damping(22).stiffness(240);
 
 function getInitials(name: string | null, address: string): string {
     const source = name !== null && name.trim().length > 0 ? name.trim() : address.trim();
@@ -67,10 +89,48 @@ function formatFullDate(dateMs: number): string {
     });
 }
 
+function formatCompactDate(dateMs: number): string {
+    return new Date(dateMs).toLocaleDateString([], {
+        month: "short",
+        day: "numeric",
+    });
+}
+
+function formatByteSize(bytes: number): string {
+    if (bytes < 1024) {
+        return `${String(bytes)} B`;
+    }
+
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function HeaderDetailRow({ label, value }: { label: string; value: string }): ReactElement {
+    return (
+        <View className="flex-row items-start gap-3">
+            <Text className="w-20 text-xs font-semibold text-muted">{label}</Text>
+            <Text selectable className="flex-1 text-xs text-foreground">
+                {value}
+            </Text>
+        </View>
+    );
+}
+
 export function MessageScreen({ navigation, route }: MessageScreenProps): ReactElement {
     const { messageId } = route.params;
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    const cardOffsetsRef = useRef<Map<string, number>>(new Map());
+    const inFlightBodyIdsRef = useRef<Set<string>>(new Set());
+    const inFlightPgpIdsRef = useRef<Set<string>>(new Set());
+    const autoMarkedSeenRef = useRef<Set<string>>(new Set());
+    const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const mountedRef = useRef<boolean>(true);
+
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
@@ -78,184 +138,457 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
 
-    const [body, setBody] = useState<StoredMessageBody | null>(null);
-    const [isRetryingBody, setIsRetryingBody] = useState<boolean>(false);
-    const [bodyError, setBodyError] = useState<string | null>(null);
-    const [renderMode, setRenderMode] = useState<"html" | "plain">("html");
-    const [showFullHeaders, setShowFullHeaders] = useState<boolean>(false);
+    const [activeMessageId, setActiveMessageId] = useState<string>(messageId);
+    const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+        () => new Set<string>([messageId]),
+    );
+    const [expandedHeaderIds, setExpandedHeaderIds] = useState<ReadonlySet<string>>(
+        () => new Set<string>(),
+    );
+    const [bodyById, setBodyById] = useState<ReadonlyMap<string, StoredMessageBody>>(
+        () => new Map<string, StoredMessageBody>(),
+    );
+    const [errorById, setErrorById] = useState<ReadonlyMap<string, string>>(
+        () => new Map<string, string>(),
+    );
+    const [retryingIds, setRetryingIds] = useState<ReadonlySet<string>>(() => new Set<string>());
+    const [renderModeById, setRenderModeById] = useState<ReadonlyMap<string, "html" | "plain">>(
+        () => new Map<string, "html" | "plain">(),
+    );
+    const [pgpById, setPgpById] = useState<ReadonlyMap<string, PgpVerificationResult>>(
+        () => new Map<string, PgpVerificationResult>(),
+    );
+    const [wkdById, setWkdById] = useState<ReadonlyMap<string, StoredWkdKey>>(
+        () => new Map<string, StoredWkdKey>(),
+    );
+    const [manualWkdIds, setManualWkdIds] = useState<ReadonlySet<string>>(() => new Set<string>());
     const [isActionBusy, setIsActionBusy] = useState<boolean>(false);
+    const [tooltipText, setTooltipText] = useState<string | null>(null);
 
-    const [isManualWkdCheck, setIsManualWkdCheck] = useState<boolean>(false);
-    const [pgpVerification, setPgpVerification] = useState<PgpVerificationResult | null>(null);
-    const [discoveredWkdKey, setDiscoveredWkdKey] = useState<StoredWkdKey | null>(null);
+    const [accent, accentForeground, danger, foreground, muted, surfaceSecondary, warning] =
+        useThemeColor([
+            "accent",
+            "accent-foreground",
+            "danger",
+            "foreground",
+            "muted",
+            "surface-secondary",
+            "warning",
+        ]);
 
-    const [accent, accentForeground, danger, foreground, muted, warning] = useThemeColor([
-        "accent",
-        "accent-foreground",
-        "danger",
-        "foreground",
-        "muted",
-        "warning",
-    ]);
+    useEffect(() => {
+        mountedRef.current = true;
 
-    const message = useMemo(() => {
-        const found = messages.find((entry) => entry.id === messageId);
-        return found !== undefined ? found : null;
+        return function cleanup(): void {
+            mountedRef.current = false;
+
+            if (tooltipTimerRef.current !== null) {
+                clearTimeout(tooltipTimerRef.current);
+                tooltipTimerRef.current = null;
+            }
+        };
+    }, []);
+
+    const threadMessages = useMemo<Array<StoredMailMessage>>(() => {
+        return findThreadMessagesForId(messages, messageId);
     }, [messageId, messages]);
 
-    const accountIndex = useMemo(() => {
-        if (message === null) {
+    const accountById = useMemo<Map<string, { account: StoredAccount; color: string }>>(() => {
+        const map = new Map<string, { account: StoredAccount; color: string }>();
+
+        accounts.forEach((entry, index) => {
+            map.set(entry.id, { account: entry, color: getAccountBadgeColor(index) });
+        });
+
+        return map;
+    }, [accounts]);
+
+    const activeMessage = useMemo<StoredMailMessage | null>(() => {
+        const direct = threadMessages.find((entry) => entry.id === activeMessageId);
+
+        if (direct !== undefined) {
+            return direct;
+        }
+
+        if (threadMessages.length > 0) {
+            return threadMessages[threadMessages.length - 1];
+        }
+
+        return null;
+    }, [activeMessageId, threadMessages]);
+
+    const activeIndex = useMemo<number>(() => {
+        if (activeMessage === null) {
             return -1;
         }
 
-        return accounts.findIndex((entry) => entry.id === message.accountId);
-    }, [accounts, message]);
+        return threadMessages.findIndex((entry) => entry.id === activeMessage.id);
+    }, [activeMessage, threadMessages]);
 
-    const account = accountIndex >= 0 ? accounts[accountIndex] : null;
-    const accountColor = accountIndex >= 0 ? getAccountBadgeColor(accountIndex) : accent;
+    const activeAccountEntry =
+        activeMessage !== null ? accountById.get(activeMessage.accountId) : undefined;
+    const activeAccount = activeAccountEntry !== undefined ? activeAccountEntry.account : null;
 
-    function handleCacheUpdated(nextFolders: typeof folders, nextMessages: typeof messages): void {
-        setFolders(nextFolders);
-        setMessages(nextMessages);
-    }
-
-    function fetchBody(forceRefresh: boolean): void {
-        if (account === null || message === null) {
-            return;
-        }
-
-        setIsRetryingBody(true);
-        setBodyError(null);
-
-        void loadMessageBody(account, message, forceRefresh, handleCacheUpdated)
-            .then(function onLoaded(loaded): void {
-                setBody(loaded);
-
-                if (loaded.htmlBody === null) {
-                    setRenderMode("plain");
-                }
-            })
-            .catch(function onError(error: unknown): void {
-                const details = error instanceof Error ? error.message : String(error);
-                setBodyError(details);
-                logError("message", `Failed loading message ${messageId}`, details);
-            })
-            .finally(function onDone(): void {
-                setIsRetryingBody(false);
-            });
-    }
-
-    useEffect(() => {
-        if (account === null || message === null) {
-            return;
-        }
-
-        let cancelled = false;
-
-        void loadMessageBody(account, message, false, function update(nextFolders, nextMessages) {
-            if (!cancelled) {
-                setFolders(nextFolders);
-                setMessages(nextMessages);
+    const handleCacheUpdated = useCallback(
+        function updateCache(
+            nextFolders: Array<StoredMailFolder>,
+            nextMessages: Array<StoredMailMessage>,
+        ): void {
+            if (!mountedRef.current) {
+                return;
             }
-        })
-            .then(function onLoaded(loaded): void {
-                if (cancelled) {
-                    return;
-                }
 
-                setBody(loaded);
+            setFolders(nextFolders);
+            setMessages(nextMessages);
+        },
+        [setFolders, setMessages],
+    );
 
-                if (loaded.htmlBody === null) {
-                    setRenderMode("plain");
-                }
-            })
-            .catch(function onError(error: unknown): void {
-                if (cancelled) {
-                    return;
-                }
+    const scrollToMessage = useCallback(function scroll(targetId: string): void {
+        const yOffset = cardOffsetsRef.current.get(targetId);
 
-                const details = error instanceof Error ? error.message : String(error);
-                setBodyError(details);
-                logError("message", `Failed loading message ${messageId}`, details);
-            });
-
-        // Mark unread messages as read once opened.
-        if (!message.isSeen) {
-            void setMessageFlagsAction(
-                account,
-                message,
-                { seen: true, flagged: null },
-                function update(nextFolders, nextMessages) {
-                    if (!cancelled) {
-                        setFolders(nextFolders);
-                        setMessages(nextMessages);
-                    }
-                },
-            ).catch(function ignoreSeenError(error: unknown): void {
-                const details = error instanceof Error ? error.message : String(error);
-                logError("message", "Failed auto-marking message as read", details);
-            });
+        if (yOffset !== undefined && scrollRef.current !== null) {
+            scrollRef.current.scrollTo({ y: Math.max(0, yOffset - 12), animated: true });
         }
+    }, []);
 
-        return function cleanup(): void {
-            cancelled = true;
-        };
-        // Load body once per messageId mount; flag updates shouldn't re-trigger body fetches.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [messageId]);
+    const jumpToIndex = useCallback(
+        function jump(nextIndex: number): void {
+            if (nextIndex < 0 || nextIndex >= threadMessages.length) {
+                return;
+            }
 
-    // Automatically verify OpenPGP-signed messages via WKD once the body loads.
+            const target = threadMessages[nextIndex];
+            setActiveMessageId(target.id);
+            setExpandedIds((prev) => {
+                if (prev.has(target.id)) {
+                    return prev;
+                }
+
+                const next = new Set<string>(prev);
+                next.add(target.id);
+                return next;
+            });
+
+            requestAnimationFrame(() => {
+                scrollToMessage(target.id);
+            });
+        },
+        [scrollToMessage, threadMessages],
+    );
+
+    const isMultiMessage = threadMessages.length > 1;
+    const canJumpPrev = activeIndex > 0;
+    const canJumpNext = activeIndex >= 0 && activeIndex < threadMessages.length - 1;
+
     useEffect(() => {
-        if (body === null || message === null || body.pgpSigned === null) {
+        if (!isMultiMessage) {
+            navigation.setOptions({
+                title: "",
+                headerRight: undefined,
+            });
             return;
         }
 
-        let cancelled = false;
-
-        void verifyMessagePgpAction(message.fromAddress, body.pgpSigned, false).then(
-            function onVerified(result): void {
-                if (!cancelled) {
-                    setPgpVerification(result);
-                }
+        navigation.setOptions({
+            title: `${String(threadMessages.length)} Messages`,
+            headerRight() {
+                return (
+                    <View
+                        className="flex-row items-center overflow-hidden rounded-full"
+                        style={{ backgroundColor: surfaceSecondary }}
+                    >
+                        <Pressable
+                            accessibilityLabel="Previous message in conversation"
+                            disabled={!canJumpPrev}
+                            className="px-2.5 py-1.5 active:opacity-70"
+                            onPress={() => {
+                                jumpToIndex(activeIndex - 1);
+                            }}
+                        >
+                            <Ionicons
+                                name="chevron-up"
+                                size={18}
+                                color={canJumpPrev ? foreground : muted}
+                            />
+                        </Pressable>
+                        <Pressable
+                            accessibilityLabel="Next message in conversation"
+                            disabled={!canJumpNext}
+                            className="px-2.5 py-1.5 active:opacity-70"
+                            onPress={() => {
+                                jumpToIndex(activeIndex + 1);
+                            }}
+                        >
+                            <Ionicons
+                                name="chevron-down"
+                                size={18}
+                                color={canJumpNext ? foreground : muted}
+                            />
+                        </Pressable>
+                    </View>
+                );
             },
-        );
+        });
+    }, [
+        activeIndex,
+        canJumpNext,
+        canJumpPrev,
+        foreground,
+        isMultiMessage,
+        jumpToIndex,
+        muted,
+        navigation,
+        surfaceSecondary,
+        threadMessages.length,
+    ]);
 
-        return function cleanup(): void {
-            cancelled = true;
-        };
-    }, [body, message]);
+    // Fetch bodies lazily for expanded messages and auto-mark unread ones as read.
+    useEffect(() => {
+        for (const entry of threadMessages) {
+            if (!expandedIds.has(entry.id)) {
+                continue;
+            }
 
-    const isLoadingBody = isRetryingBody || (body === null && bodyError === null);
-    const isAutoCheckingPgp = body !== null && body.pgpSigned !== null && pgpVerification === null;
-    const isCheckingPgp = isManualWkdCheck || isAutoCheckingPgp;
+            const accountEntry = accountById.get(entry.accountId);
 
-    function handleCheckWkd(): void {
-        if (message === null || isCheckingPgp) {
-            return;
+            if (accountEntry === undefined) {
+                continue;
+            }
+
+            const msgAccount = accountEntry.account;
+
+            if (
+                !bodyById.has(entry.id) &&
+                !errorById.has(entry.id) &&
+                !inFlightBodyIdsRef.current.has(entry.id)
+            ) {
+                inFlightBodyIdsRef.current.add(entry.id);
+                const targetId = entry.id;
+
+                void loadMessageBody(msgAccount, entry, false, handleCacheUpdated)
+                    .then(function onLoaded(loaded): void {
+                        if (!mountedRef.current) {
+                            return;
+                        }
+
+                        setBodyById((prev) => {
+                            const next = new Map<string, StoredMessageBody>(prev);
+                            next.set(targetId, loaded);
+                            return next;
+                        });
+
+                        if (loaded.htmlBody === null) {
+                            setRenderModeById((prev) => {
+                                const next = new Map<string, "html" | "plain">(prev);
+                                next.set(targetId, "plain");
+                                return next;
+                            });
+                        }
+                    })
+                    .catch(function onError(error: unknown): void {
+                        if (!mountedRef.current) {
+                            return;
+                        }
+
+                        const details = error instanceof Error ? error.message : String(error);
+                        setErrorById((prev) => {
+                            const next = new Map<string, string>(prev);
+                            next.set(targetId, details);
+                            return next;
+                        });
+                        logError("message", `Failed loading message ${targetId}`, details);
+                    })
+                    .finally(function onDone(): void {
+                        inFlightBodyIdsRef.current.delete(targetId);
+                    });
+            }
+
+            if (!entry.isSeen && !autoMarkedSeenRef.current.has(entry.id)) {
+                autoMarkedSeenRef.current.add(entry.id);
+
+                void setMessageFlagsAction(
+                    msgAccount,
+                    entry,
+                    { seen: true, flagged: null },
+                    handleCacheUpdated,
+                ).catch(function ignoreSeenError(error: unknown): void {
+                    const details = error instanceof Error ? error.message : String(error);
+                    logError("message", "Failed auto-marking message as read", details);
+                });
+            }
         }
+    }, [accountById, bodyById, errorById, expandedIds, handleCacheUpdated, threadMessages]);
 
-        setIsManualWkdCheck(true);
+    // Automatically verify OpenPGP-signed bodies via WKD once loaded.
+    useEffect(() => {
+        for (const entry of threadMessages) {
+            const loadedBody = bodyById.get(entry.id);
 
-        if (body !== null && body.pgpSigned !== null) {
-            void verifyMessagePgpAction(message.fromAddress, body.pgpSigned, true)
+            if (
+                loadedBody === undefined ||
+                loadedBody.pgpSigned === null ||
+                pgpById.has(entry.id) ||
+                inFlightPgpIdsRef.current.has(entry.id)
+            ) {
+                continue;
+            }
+
+            inFlightPgpIdsRef.current.add(entry.id);
+            const targetId = entry.id;
+
+            void verifyMessagePgpAction(entry.fromAddress, loadedBody.pgpSigned, false)
                 .then(function onVerified(result): void {
-                    setPgpVerification(result);
+                    if (!mountedRef.current) {
+                        return;
+                    }
+
+                    setPgpById((prev) => {
+                        const next = new Map<string, PgpVerificationResult>(prev);
+                        next.set(targetId, result);
+                        return next;
+                    });
                 })
                 .finally(function onDone(): void {
-                    setIsManualWkdCheck(false);
+                    inFlightPgpIdsRef.current.delete(targetId);
+                });
+        }
+    }, [bodyById, pgpById, threadMessages]);
+
+    function showTooltip(text: string): void {
+        if (tooltipTimerRef.current !== null) {
+            clearTimeout(tooltipTimerRef.current);
+        }
+
+        setTooltipText(text);
+        tooltipTimerRef.current = setTimeout(() => {
+            if (mountedRef.current) {
+                setTooltipText(null);
+            }
+
+            tooltipTimerRef.current = null;
+        }, 2400);
+    }
+
+    function retryLoadBody(entry: StoredMailMessage): void {
+        const accountEntry = accountById.get(entry.accountId);
+
+        if (accountEntry === undefined || inFlightBodyIdsRef.current.has(entry.id)) {
+            return;
+        }
+
+        inFlightBodyIdsRef.current.add(entry.id);
+        setRetryingIds((prev) => {
+            const next = new Set<string>(prev);
+            next.add(entry.id);
+            return next;
+        });
+        setErrorById((prev) => {
+            const next = new Map<string, string>(prev);
+            next.delete(entry.id);
+            return next;
+        });
+
+        void loadMessageBody(accountEntry.account, entry, true, handleCacheUpdated)
+            .then(function onLoaded(loaded): void {
+                if (!mountedRef.current) {
+                    return;
+                }
+
+                setBodyById((prev) => {
+                    const next = new Map<string, StoredMessageBody>(prev);
+                    next.set(entry.id, loaded);
+                    return next;
+                });
+
+                if (loaded.htmlBody === null) {
+                    setRenderModeById((prev) => {
+                        const next = new Map<string, "html" | "plain">(prev);
+                        next.set(entry.id, "plain");
+                        return next;
+                    });
+                }
+            })
+            .catch(function onError(error: unknown): void {
+                if (!mountedRef.current) {
+                    return;
+                }
+
+                const details = error instanceof Error ? error.message : String(error);
+                setErrorById((prev) => {
+                    const next = new Map<string, string>(prev);
+                    next.set(entry.id, details);
+                    return next;
+                });
+                logError("message", `Failed retrying message ${entry.id}`, details);
+            })
+            .finally(function onDone(): void {
+                inFlightBodyIdsRef.current.delete(entry.id);
+
+                if (mountedRef.current) {
+                    setRetryingIds((prev) => {
+                        const next = new Set<string>(prev);
+                        next.delete(entry.id);
+                        return next;
+                    });
+                }
+            });
+    }
+
+    function handleCheckWkd(entry: StoredMailMessage): void {
+        if (manualWkdIds.has(entry.id)) {
+            return;
+        }
+
+        const loadedBody = bodyById.get(entry.id);
+        setManualWkdIds((prev) => {
+            const next = new Set<string>(prev);
+            next.add(entry.id);
+            return next;
+        });
+
+        if (loadedBody !== undefined && loadedBody.pgpSigned !== null) {
+            void verifyMessagePgpAction(entry.fromAddress, loadedBody.pgpSigned, true)
+                .then(function onVerified(result): void {
+                    if (!mountedRef.current) {
+                        return;
+                    }
+
+                    setPgpById((prev) => {
+                        const next = new Map<string, PgpVerificationResult>(prev);
+                        next.set(entry.id, result);
+                        return next;
+                    });
+                })
+                .finally(function onDone(): void {
+                    if (mountedRef.current) {
+                        setManualWkdIds((prev) => {
+                            const next = new Set<string>(prev);
+                            next.delete(entry.id);
+                            return next;
+                        });
+                    }
                 });
             return;
         }
 
-        void lookupSenderWkdKeyAction(message.fromAddress, true)
+        void lookupSenderWkdKeyAction(entry.fromAddress, true)
             .then(function onKey(found): void {
-                setDiscoveredWkdKey(found);
+                if (!mountedRef.current) {
+                    return;
+                }
 
-                if (found === null) {
+                if (found !== null) {
+                    setWkdById((prev) => {
+                        const next = new Map<string, StoredWkdKey>(prev);
+                        next.set(entry.id, found);
+                        return next;
+                    });
+                } else {
                     toast.show({
                         variant: "default",
                         label: "No WKD key found",
-                        description: `No OpenPGP key published for ${message.fromAddress}.`,
+                        description: `No OpenPGP key published for ${entry.fromAddress}.`,
                         actionLabel: "Close",
                         onActionPress: ({ hide }) => {
                             hide();
@@ -264,22 +597,47 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                 }
             })
             .finally(function onDone(): void {
-                setIsManualWkdCheck(false);
+                if (mountedRef.current) {
+                    setManualWkdIds((prev) => {
+                        const next = new Set<string>(prev);
+                        next.delete(entry.id);
+                        return next;
+                    });
+                }
             });
     }
 
-    async function handleToggleFlagged(): Promise<void> {
-        if (account === null || message === null || isActionBusy) {
+    function selectFallbackAfterRemoval(removedId: string): void {
+        const remaining = threadMessages.filter((entry) => entry.id !== removedId);
+
+        if (remaining.length === 0) {
+            navigation.goBack();
             return;
         }
 
+        const nextActive = remaining[remaining.length - 1];
+        setActiveMessageId(nextActive.id);
+        setExpandedIds((prev) => {
+            const next = new Set<string>(prev);
+            next.delete(removedId);
+            next.add(nextActive.id);
+            return next;
+        });
+    }
+
+    async function handleToggleFlagged(): Promise<void> {
+        if (activeAccount === null || activeMessage === null || isActionBusy) {
+            return;
+        }
+
+        setTooltipText(null);
         setIsActionBusy(true);
 
         try {
             await setMessageFlagsAction(
-                account,
-                message,
-                { seen: null, flagged: !message.isFlagged },
+                activeAccount,
+                activeMessage,
+                { seen: null, flagged: !activeMessage.isFlagged },
                 handleCacheUpdated,
             );
         } catch (error: unknown) {
@@ -299,22 +657,23 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     }
 
     async function handleToggleRead(): Promise<void> {
-        if (account === null || message === null || isActionBusy) {
+        if (activeAccount === null || activeMessage === null || isActionBusy) {
             return;
         }
 
+        setTooltipText(null);
         setIsActionBusy(true);
 
         try {
-            const nextSeen = !message.isSeen;
+            const nextSeen = !activeMessage.isSeen;
             await setMessageFlagsAction(
-                account,
-                message,
+                activeAccount,
+                activeMessage,
                 { seen: nextSeen, flagged: null },
                 handleCacheUpdated,
             );
 
-            if (!nextSeen) {
+            if (!nextSeen && !isMultiMessage) {
                 navigation.goBack();
             }
         } catch (error: unknown) {
@@ -333,35 +692,61 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         }
     }
 
-    async function handleArchive(): Promise<void> {
-        if (account === null || message === null || isActionBusy) {
+    async function handleMoveAction(): Promise<void> {
+        if (activeAccount === null || activeMessage === null || isActionBusy) {
             return;
         }
 
+        const isInArchive = activeMessage.folderSpecialUse === "archive";
+        const isInTrash = activeMessage.folderSpecialUse === "trash";
+        setTooltipText(null);
         setIsActionBusy(true);
 
         try {
-            const targetName = await archiveMessageAction(
-                account,
-                folders,
-                message,
-                handleCacheUpdated,
-            );
-            toast.show({
-                variant: "success",
-                label: "Archived",
-                description: `Moved to ${targetName}.`,
-                actionLabel: "Close",
-                onActionPress: ({ hide }) => {
-                    hide();
-                },
-            });
-            navigation.goBack();
+            if (isInArchive || isInTrash) {
+                const targetName = await moveMessageToInboxAction(
+                    activeAccount,
+                    folders,
+                    activeMessage,
+                    handleCacheUpdated,
+                );
+                toast.show({
+                    variant: "success",
+                    label: isInArchive ? "Unarchived" : "Restored",
+                    description: `Moved back to ${targetName}.`,
+                    actionLabel: "Close",
+                    onActionPress: ({ hide }) => {
+                        hide();
+                    },
+                });
+            } else {
+                const targetName = await archiveMessageAction(
+                    activeAccount,
+                    folders,
+                    activeMessage,
+                    handleCacheUpdated,
+                );
+                toast.show({
+                    variant: "success",
+                    label: "Archived",
+                    description: `Moved to ${targetName}.`,
+                    actionLabel: "Close",
+                    onActionPress: ({ hide }) => {
+                        hide();
+                    },
+                });
+            }
+
+            selectFallbackAfterRemoval(activeMessage.id);
         } catch (error: unknown) {
             const details = error instanceof Error ? error.message : String(error);
             toast.show({
                 variant: "danger",
-                label: "Could not archive message",
+                label: isInArchive
+                    ? "Could not unarchive"
+                    : isInTrash
+                      ? "Could not restore"
+                      : "Could not archive",
                 description: details,
                 actionLabel: "Close",
                 onActionPress: ({ hide }) => {
@@ -374,22 +759,23 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     }
 
     async function handleDelete(): Promise<void> {
-        if (account === null || message === null || isActionBusy) {
+        if (activeAccount === null || activeMessage === null || isActionBusy) {
             return;
         }
 
+        setTooltipText(null);
         setIsActionBusy(true);
 
         try {
             const movedToTrash = await deleteMessageAction(
-                account,
+                activeAccount,
                 folders,
-                message,
+                activeMessage,
                 handleCacheUpdated,
             );
             toast.show({
                 variant: "default",
-                label: movedToTrash ? "Moved to Trash" : "Deleted",
+                label: movedToTrash ? "Moved to Trash" : "Deleted forever",
                 description: movedToTrash
                     ? "Message moved to Trash."
                     : "Message permanently removed.",
@@ -398,7 +784,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                     hide();
                 },
             });
-            navigation.goBack();
+            selectFallbackAfterRemoval(activeMessage.id);
         } catch (error: unknown) {
             const details = error instanceof Error ? error.message : String(error);
             toast.show({
@@ -415,6 +801,35 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         }
     }
 
+    function toggleMessageExpanded(targetId: string): void {
+        setActiveMessageId(targetId);
+        setExpandedIds((prev) => {
+            const next = new Set<string>(prev);
+
+            if (next.has(targetId) && isMultiMessage) {
+                next.delete(targetId);
+            } else {
+                next.add(targetId);
+            }
+
+            return next;
+        });
+    }
+
+    function toggleHeadersExpanded(targetId: string): void {
+        setExpandedHeaderIds((prev) => {
+            const next = new Set<string>(prev);
+
+            if (next.has(targetId)) {
+                next.delete(targetId);
+            } else {
+                next.add(targetId);
+            }
+
+            return next;
+        });
+    }
+
     function handleComposeStub(action: "Reply" | "Forward"): void {
         toast.show({
             variant: "default",
@@ -427,7 +842,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         });
     }
 
-    if (message === null || account === null) {
+    if (activeMessage === null || activeAccount === null) {
         return (
             <View className="flex-1 items-center justify-center gap-3 bg-background px-6">
                 <Ionicons name="mail-outline" size={32} color={muted} />
@@ -446,262 +861,535 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         );
     }
 
-    const senderLabel =
-        message.fromName !== null && message.fromName.trim().length > 0
-            ? message.fromName
-            : message.fromAddress;
-    const initials = getInitials(message.fromName, message.fromAddress);
-    const hasBothFormats = body !== null && body.htmlBody !== null && body.textBody !== null;
+    const isInArchive = activeMessage.folderSpecialUse === "archive";
+    const isInTrash = activeMessage.folderSpecialUse === "trash";
     const colorizePlain = mailSettings.mimeFilters.textPlain === "colorize";
     const colorizeDsn = mailSettings.mimeFilters.messageDeliveryStatus === "colorize";
     const colorizeRfc822 = mailSettings.mimeFilters.messageRfc822 === "colorize";
     const renderCalendar = mailSettings.mimeFilters.textCalendar === "calendar";
     const bottomPadding = Math.max(insets.bottom, 12);
 
+    function handleTopAction(actionId: TopActionConfig["id"]): void {
+        if (actionId === "star") {
+            void handleToggleFlagged();
+            return;
+        }
+
+        if (actionId === "read") {
+            void handleToggleRead();
+            return;
+        }
+
+        if (actionId === "move") {
+            void handleMoveAction();
+            return;
+        }
+
+        void handleDelete();
+    }
+
+    const topActions: Array<TopActionConfig> = [
+        {
+            id: "star",
+            icon: activeMessage.isFlagged ? "star" : "star-outline",
+            label: activeMessage.isFlagged ? "Starred" : "Star",
+            tooltip: activeMessage.isFlagged
+                ? "Remove star from this message"
+                : "Star this message to find it later",
+            color: activeMessage.isFlagged ? warning : foreground,
+        },
+        {
+            id: "read",
+            icon: activeMessage.isSeen ? "mail-unread-outline" : "mail-open-outline",
+            label: activeMessage.isSeen ? "Unread" : "Read",
+            tooltip: activeMessage.isSeen ? "Mark this message as unread" : "Mark as read",
+            color: foreground,
+        },
+        {
+            id: "move",
+            icon: isInArchive
+                ? "arrow-up-circle-outline"
+                : isInTrash
+                  ? "return-up-back-outline"
+                  : "archive-outline",
+            label: isInArchive ? "Unarchive" : isInTrash ? "Restore" : "Archive",
+            tooltip: isInArchive
+                ? "Move this message out of Archive back to Inbox"
+                : isInTrash
+                  ? "Restore this message from Trash back to Inbox"
+                  : "Move this message out of Inbox into Archive",
+            color: foreground,
+        },
+        {
+            id: "delete",
+            icon: "trash-outline",
+            label: isInTrash ? "Forever" : "Delete",
+            tooltip: isInTrash
+                ? "Permanently delete this message from the server"
+                : "Move this message to Trash",
+            color: danger,
+        },
+    ];
+
     return (
         <View className="flex-1 bg-background">
-            <View className="flex-row items-center justify-end gap-1 border-b border-border px-3 py-1.5">
-                <Pressable
-                    accessibilityLabel={message.isFlagged ? "Remove star" : "Star message"}
-                    disabled={isActionBusy}
-                    className="rounded-full p-2 active:bg-surface"
-                    onPress={() => {
-                        void handleToggleFlagged();
-                    }}
-                >
-                    <Ionicons
-                        name={message.isFlagged ? "star" : "star-outline"}
-                        size={20}
-                        color={message.isFlagged ? warning : foreground}
-                    />
-                </Pressable>
-                <Pressable
-                    accessibilityLabel={message.isSeen ? "Mark as unread" : "Mark as read"}
-                    disabled={isActionBusy}
-                    className="rounded-full p-2 active:bg-surface"
-                    onPress={() => {
-                        void handleToggleRead();
-                    }}
-                >
-                    <Ionicons
-                        name={message.isSeen ? "mail-unread-outline" : "mail-open-outline"}
-                        size={20}
-                        color={foreground}
-                    />
-                </Pressable>
-                <Pressable
-                    accessibilityLabel="Archive message"
-                    disabled={isActionBusy}
-                    className="rounded-full p-2 active:bg-surface"
-                    onPress={() => {
-                        void handleArchive();
-                    }}
-                >
-                    <Ionicons name="archive-outline" size={20} color={foreground} />
-                </Pressable>
-                <Pressable
-                    accessibilityLabel="Delete message"
-                    disabled={isActionBusy}
-                    className="rounded-full p-2 active:bg-surface"
-                    onPress={() => {
-                        void handleDelete();
-                    }}
-                >
-                    <Ionicons name="trash-outline" size={20} color={danger} />
-                </Pressable>
-            </View>
-
-            <ScrollView className="flex-1" contentContainerClassName="pb-6">
-                <View className="gap-3 px-4 pt-4 pb-3">
-                    <Text selectable className="text-2xl font-bold text-foreground">
-                        {message.subject}
-                    </Text>
-
-                    <Pressable
-                        className="flex-row items-start gap-3"
-                        onPress={() => {
-                            setShowFullHeaders(!showFullHeaders);
-                        }}
-                    >
-                        <View className="relative h-10 w-10 items-center justify-center rounded-full bg-surface-secondary">
-                            <Text className="text-sm font-semibold text-foreground">
-                                {initials}
+            <View className="relative z-10 border-b border-border bg-background">
+                <View className="flex-row items-center justify-around px-2 py-1.5">
+                    {topActions.map((action) => (
+                        <Pressable
+                            key={action.id}
+                            accessibilityLabel={action.tooltip}
+                            disabled={isActionBusy}
+                            delayLongPress={300}
+                            className="flex-1 items-center gap-0.5 rounded-xl py-1.5 active:bg-surface"
+                            onPress={() => {
+                                handleTopAction(action.id);
+                            }}
+                            onLongPress={() => {
+                                showTooltip(action.tooltip);
+                            }}
+                        >
+                            <Ionicons name={action.icon} size={19} color={action.color} />
+                            <Text
+                                numberOfLines={1}
+                                className="text-[11px] font-medium"
+                                style={{ color: action.color }}
+                            >
+                                {action.label}
                             </Text>
-                            <View
-                                className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-background"
-                                style={{ backgroundColor: accountColor }}
-                            />
-                        </View>
-                        <View className="flex-1 gap-0.5">
-                            <View className="flex-row items-center justify-between gap-2">
-                                <Text
-                                    numberOfLines={1}
-                                    className="flex-1 text-base font-semibold text-foreground"
-                                >
-                                    {senderLabel}
-                                </Text>
-                                <Text className="text-xs text-muted">
-                                    {formatFullDate(message.dateMs)}
-                                </Text>
-                            </View>
-                            <Text numberOfLines={1} className="text-xs text-muted">
-                                To:{" "}
-                                {message.toAddresses.length > 0
-                                    ? message.toAddresses
-                                    : account.email}
-                            </Text>
-                        </View>
-                        <Ionicons
-                            name={showFullHeaders ? "chevron-up" : "chevron-down"}
-                            size={16}
-                            color={muted}
-                        />
-                    </Pressable>
-
-                    {showFullHeaders ? (
-                        <Card>
-                            <Card.Body className="gap-1.5 py-2.5">
-                                <Text selectable className="text-xs text-muted">
-                                    From:{" "}
-                                    {body !== null && body.fromHeader.length > 0
-                                        ? body.fromHeader
-                                        : message.fromAddress}
-                                </Text>
-                                <Text selectable className="text-xs text-muted">
-                                    To:{" "}
-                                    {body !== null && body.toHeader.length > 0
-                                        ? body.toHeader
-                                        : message.toAddresses}
-                                </Text>
-                                {body !== null && body.ccHeader !== null ? (
-                                    <Text selectable className="text-xs text-muted">
-                                        Cc: {body.ccHeader}
-                                    </Text>
-                                ) : null}
-                                {body !== null && body.replyToHeader !== null ? (
-                                    <Text selectable className="text-xs text-muted">
-                                        Reply-To: {body.replyToHeader}
-                                    </Text>
-                                ) : null}
-                                <Text selectable className="text-xs text-muted">
-                                    Folder: {message.folderPath}
-                                </Text>
-                            </Card.Body>
-                        </Card>
-                    ) : null}
+                        </Pressable>
+                    ))}
                 </View>
 
-                <Separator />
-
-                {body !== null ? (
-                    <PgpStatusBanner
-                        isSigned={body.pgpSigned !== null}
-                        isChecking={isCheckingPgp}
-                        verification={pgpVerification}
-                        discoveredWkdKey={discoveredWkdKey}
-                        onCheckWkd={handleCheckWkd}
-                    />
-                ) : null}
-
-                {hasBothFormats ? (
-                    <View className="flex-row gap-2 px-4 pt-3">
-                        <Chip
-                            size="sm"
-                            variant={renderMode === "html" ? "primary" : "secondary"}
-                            color={renderMode === "html" ? "accent" : "default"}
-                            onPress={() => {
-                                setRenderMode("html");
-                            }}
-                        >
-                            <Chip.Label>HTML</Chip.Label>
-                        </Chip>
-                        <Chip
-                            size="sm"
-                            variant={renderMode === "plain" ? "primary" : "secondary"}
-                            color={renderMode === "plain" ? "accent" : "default"}
-                            onPress={() => {
-                                setRenderMode("plain");
-                            }}
-                        >
-                            <Chip.Label>Plain text</Chip.Label>
-                        </Chip>
-                    </View>
-                ) : null}
-
-                {isLoadingBody ? (
-                    <View className="items-center gap-3 py-16">
-                        <Spinner size="md" color={accent} />
-                        <Text className="text-sm text-muted">Loading message...</Text>
-                    </View>
-                ) : bodyError !== null ? (
-                    <View className="items-center gap-3 px-6 py-12">
-                        <Ionicons name="alert-circle-outline" size={28} color={danger} />
-                        <Text className="text-center text-base font-semibold text-foreground">
-                            Could not load message
-                        </Text>
-                        <Text className="text-center text-sm text-muted">{bodyError}</Text>
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            onPress={() => {
-                                fetchBody(true);
-                            }}
-                        >
-                            <Ionicons name="refresh-outline" size={16} color={foreground} />
-                            <Button.Label>Retry</Button.Label>
-                        </Button>
-                    </View>
-                ) : body !== null ? (
-                    <View className="pt-1">
-                        {body.calendarEvent !== null && renderCalendar ? (
-                            <CalendarInviteCard event={body.calendarEvent} />
-                        ) : null}
-
-                        {renderMode === "html" && body.htmlBody !== null ? (
-                            <HtmlEmailBody
-                                html={body.htmlBody}
-                                hasRemoteImages={body.hasRemoteImages}
-                                inlineCidDataUrls={body.inlineCidDataUrls}
-                            />
-                        ) : body.textBody !== null ? (
-                            <ColorizedEmailBody body={body.textBody} colorize={colorizePlain} />
-                        ) : (
-                            <Text className="px-4 py-6 text-sm text-muted">
-                                This message has no displayable body.
+                {tooltipText !== null ? (
+                    <Animated.View
+                        entering={FadeIn.duration(140)}
+                        exiting={FadeOut.duration(120)}
+                        pointerEvents="none"
+                        className="px-4 pb-2"
+                    >
+                        <View className="self-center rounded-full bg-surface-secondary px-3.5 py-1.5">
+                            <Text className="text-center text-xs font-medium text-foreground">
+                                {tooltipText}
                             </Text>
-                        )}
+                        </View>
+                    </Animated.View>
+                ) : null}
+            </View>
 
-                        {body.deliveryStatus !== null ? (
-                            <Card className="mx-4 my-2">
-                                <Card.Header>
-                                    <Card.Title>Delivery status</Card.Title>
-                                </Card.Header>
-                                <Card.Body className="pt-2">
-                                    <ColorizedEmailBody
-                                        body={body.deliveryStatus}
-                                        colorize={colorizeDsn}
-                                    />
-                                </Card.Body>
-                            </Card>
-                        ) : null}
-
-                        {body.rfc822Summary !== null ? (
-                            <Card className="mx-4 my-2">
-                                <Card.Header>
-                                    <Card.Title>Attached message</Card.Title>
-                                </Card.Header>
-                                <Card.Body className="pt-2">
-                                    <ColorizedEmailBody
-                                        body={body.rfc822Summary}
-                                        colorize={colorizeRfc822}
-                                    />
-                                </Card.Body>
-                            </Card>
-                        ) : null}
-
-                        <AttachmentList attachments={body.attachments} />
+            <ScrollView
+                ref={scrollRef}
+                className="flex-1"
+                contentContainerClassName={isMultiMessage ? "gap-3 px-3 pt-3 pb-6" : "pb-6"}
+            >
+                {!isMultiMessage ? (
+                    <View className="px-4 pt-4 pb-2">
+                        <Text selectable className="text-2xl font-bold text-foreground">
+                            {activeMessage.subject}
+                        </Text>
                     </View>
                 ) : null}
+
+                {threadMessages.map((entry) => {
+                    const entryAccountInfo = accountById.get(entry.accountId);
+                    const entryAccount =
+                        entryAccountInfo !== undefined ? entryAccountInfo.account : activeAccount;
+                    const entryAccountColor =
+                        entryAccountInfo !== undefined ? entryAccountInfo.color : accent;
+                    const isExpanded = expandedIds.has(entry.id) || !isMultiMessage;
+                    const isActive = entry.id === activeMessage.id;
+                    const showHeaders = expandedHeaderIds.has(entry.id);
+                    const loadedBody = bodyById.get(entry.id);
+                    const body = loadedBody !== undefined ? loadedBody : null;
+                    const loadError = errorById.get(entry.id);
+                    const bodyError = loadError !== undefined ? loadError : null;
+                    const isLoadingBody =
+                        retryingIds.has(entry.id) || (body === null && bodyError === null);
+                    const renderModeEntry = renderModeById.get(entry.id);
+                    const renderMode = renderModeEntry !== undefined ? renderModeEntry : "html";
+                    const pgpEntry = pgpById.get(entry.id);
+                    const pgpVerification = pgpEntry !== undefined ? pgpEntry : null;
+                    const wkdEntry = wkdById.get(entry.id);
+                    const discoveredWkdKey = wkdEntry !== undefined ? wkdEntry : null;
+                    const isAutoCheckingPgp =
+                        body !== null && body.pgpSigned !== null && pgpVerification === null;
+                    const isCheckingPgp = manualWkdIds.has(entry.id) || isAutoCheckingPgp;
+                    const hasBothFormats =
+                        body !== null && body.htmlBody !== null && body.textBody !== null;
+                    const senderLabel =
+                        entry.fromName !== null && entry.fromName.trim().length > 0
+                            ? entry.fromName
+                            : entry.fromAddress;
+                    const initials = getInitials(entry.fromName, entry.fromAddress);
+
+                    const cardBorderClass = isMultiMessage
+                        ? isActive
+                            ? "overflow-hidden rounded-2xl border border-accent/50 bg-surface"
+                            : "overflow-hidden rounded-2xl border border-border bg-surface"
+                        : "bg-background";
+
+                    return (
+                        <Animated.View
+                            key={entry.id}
+                            layout={EXPAND_TRANSITION}
+                            onLayout={(event) => {
+                                cardOffsetsRef.current.set(entry.id, event.nativeEvent.layout.y);
+                            }}
+                        >
+                            <View className={cardBorderClass}>
+                                <Pressable
+                                    className={
+                                        isMultiMessage
+                                            ? "flex-row items-start gap-3 px-3.5 py-3 active:bg-surface-secondary"
+                                            : "flex-row items-start gap-3 px-4 py-2 active:bg-surface"
+                                    }
+                                    onPress={() => {
+                                        if (isMultiMessage) {
+                                            toggleMessageExpanded(entry.id);
+                                        } else {
+                                            toggleHeadersExpanded(entry.id);
+                                        }
+                                    }}
+                                >
+                                    <View className="relative h-10 w-10 items-center justify-center rounded-full bg-surface-secondary">
+                                        <Text className="text-sm font-semibold text-foreground">
+                                            {initials}
+                                        </Text>
+                                        <View
+                                            className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-background"
+                                            style={{ backgroundColor: entryAccountColor }}
+                                        />
+                                    </View>
+                                    <View className="flex-1 gap-0.5">
+                                        <View className="flex-row items-center justify-between gap-2">
+                                            <View className="flex-1 flex-row items-center gap-1.5">
+                                                {!entry.isSeen ? (
+                                                    <View className="h-2 w-2 rounded-full bg-accent" />
+                                                ) : null}
+                                                <Text
+                                                    numberOfLines={1}
+                                                    className="flex-1 text-base font-semibold text-foreground"
+                                                >
+                                                    {senderLabel}
+                                                </Text>
+                                            </View>
+                                            <View className="flex-row items-center gap-1">
+                                                {entry.isFlagged ? (
+                                                    <Ionicons
+                                                        name="star"
+                                                        size={12}
+                                                        color={warning}
+                                                    />
+                                                ) : null}
+                                                <Text className="text-xs text-muted">
+                                                    {isExpanded
+                                                        ? formatFullDate(entry.dateMs)
+                                                        : formatCompactDate(entry.dateMs)}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                        <Text numberOfLines={1} className="text-xs text-muted">
+                                            To:{" "}
+                                            {entry.toAddresses.length > 0
+                                                ? entry.toAddresses
+                                                : entryAccount.email}
+                                        </Text>
+                                        {!isExpanded ? (
+                                            <Text numberOfLines={2} className="text-xs text-muted">
+                                                {entry.snippet.length > 0
+                                                    ? entry.snippet
+                                                    : entry.subject}
+                                            </Text>
+                                        ) : null}
+                                    </View>
+                                    <Ionicons
+                                        name={
+                                            isMultiMessage
+                                                ? isExpanded
+                                                    ? "chevron-up"
+                                                    : "chevron-down"
+                                                : showHeaders
+                                                  ? "chevron-up"
+                                                  : "chevron-down"
+                                        }
+                                        size={16}
+                                        color={muted}
+                                    />
+                                </Pressable>
+
+                                {isExpanded ? (
+                                    <Animated.View
+                                        entering={FadeIn.duration(180)}
+                                        exiting={FadeOut.duration(140)}
+                                    >
+                                        {isMultiMessage ? (
+                                            <View className="gap-2 px-3.5 pb-2">
+                                                <Text
+                                                    selectable
+                                                    className="text-lg font-bold text-foreground"
+                                                >
+                                                    {entry.subject}
+                                                </Text>
+                                                <Pressable
+                                                    className="flex-row items-center gap-1 self-start rounded-full bg-surface-secondary px-2.5 py-1 active:opacity-75"
+                                                    onPress={() => {
+                                                        toggleHeadersExpanded(entry.id);
+                                                    }}
+                                                >
+                                                    <Text className="text-xs font-medium text-muted">
+                                                        {showHeaders
+                                                            ? "Hide details"
+                                                            : "Show details"}
+                                                    </Text>
+                                                    <Ionicons
+                                                        name={
+                                                            showHeaders
+                                                                ? "chevron-up"
+                                                                : "chevron-down"
+                                                        }
+                                                        size={13}
+                                                        color={muted}
+                                                    />
+                                                </Pressable>
+                                            </View>
+                                        ) : null}
+
+                                        {showHeaders ? (
+                                            <Animated.View
+                                                entering={FadeIn.duration(180)}
+                                                exiting={FadeOut.duration(130)}
+                                                className={
+                                                    isMultiMessage ? "px-3.5 pb-3" : "px-4 pb-3"
+                                                }
+                                            >
+                                                <Card>
+                                                    <Card.Body className="gap-2 py-3">
+                                                        <HeaderDetailRow
+                                                            label="From"
+                                                            value={
+                                                                body !== null &&
+                                                                body.fromHeader.length > 0
+                                                                    ? body.fromHeader
+                                                                    : entry.fromAddress
+                                                            }
+                                                        />
+                                                        <HeaderDetailRow
+                                                            label="To"
+                                                            value={
+                                                                body !== null &&
+                                                                body.toHeader.length > 0
+                                                                    ? body.toHeader
+                                                                    : entry.toAddresses
+                                                            }
+                                                        />
+                                                        {body !== null && body.ccHeader !== null ? (
+                                                            <HeaderDetailRow
+                                                                label="Cc"
+                                                                value={body.ccHeader}
+                                                            />
+                                                        ) : null}
+                                                        {body !== null &&
+                                                        body.replyToHeader !== null ? (
+                                                            <HeaderDetailRow
+                                                                label="Reply-To"
+                                                                value={body.replyToHeader}
+                                                            />
+                                                        ) : null}
+                                                        <HeaderDetailRow
+                                                            label="Date"
+                                                            value={
+                                                                body !== null &&
+                                                                body.dateHeader !== null &&
+                                                                body.dateHeader.length > 0
+                                                                    ? body.dateHeader
+                                                                    : formatFullDate(entry.dateMs)
+                                                            }
+                                                        />
+                                                        <HeaderDetailRow
+                                                            label="Folder"
+                                                            value={entry.folderPath}
+                                                        />
+                                                        {entry.messageId !== null ? (
+                                                            <HeaderDetailRow
+                                                                label="Message-ID"
+                                                                value={entry.messageId}
+                                                            />
+                                                        ) : null}
+                                                        <HeaderDetailRow
+                                                            label="Size"
+                                                            value={formatByteSize(entry.sizeBytes)}
+                                                        />
+                                                    </Card.Body>
+                                                </Card>
+                                            </Animated.View>
+                                        ) : null}
+
+                                        <Separator />
+
+                                        {body !== null ? (
+                                            <PgpStatusBanner
+                                                isSigned={body.pgpSigned !== null}
+                                                isChecking={isCheckingPgp}
+                                                verification={pgpVerification}
+                                                discoveredWkdKey={discoveredWkdKey}
+                                                onCheckWkd={() => {
+                                                    handleCheckWkd(entry);
+                                                }}
+                                            />
+                                        ) : null}
+
+                                        {hasBothFormats ? (
+                                            <View className="flex-row gap-2 px-4 pt-3">
+                                                <Chip
+                                                    size="sm"
+                                                    variant={
+                                                        renderMode === "html"
+                                                            ? "primary"
+                                                            : "secondary"
+                                                    }
+                                                    color={
+                                                        renderMode === "html" ? "accent" : "default"
+                                                    }
+                                                    onPress={() => {
+                                                        setRenderModeById((prev) => {
+                                                            const next = new Map<
+                                                                string,
+                                                                "html" | "plain"
+                                                            >(prev);
+                                                            next.set(entry.id, "html");
+                                                            return next;
+                                                        });
+                                                    }}
+                                                >
+                                                    <Chip.Label>HTML</Chip.Label>
+                                                </Chip>
+                                                <Chip
+                                                    size="sm"
+                                                    variant={
+                                                        renderMode === "plain"
+                                                            ? "primary"
+                                                            : "secondary"
+                                                    }
+                                                    color={
+                                                        renderMode === "plain"
+                                                            ? "accent"
+                                                            : "default"
+                                                    }
+                                                    onPress={() => {
+                                                        setRenderModeById((prev) => {
+                                                            const next = new Map<
+                                                                string,
+                                                                "html" | "plain"
+                                                            >(prev);
+                                                            next.set(entry.id, "plain");
+                                                            return next;
+                                                        });
+                                                    }}
+                                                >
+                                                    <Chip.Label>Plain text</Chip.Label>
+                                                </Chip>
+                                            </View>
+                                        ) : null}
+
+                                        {isLoadingBody ? (
+                                            <View className="items-center gap-3 py-12">
+                                                <Spinner size="md" color={accent} />
+                                                <Text className="text-sm text-muted">
+                                                    Loading message...
+                                                </Text>
+                                            </View>
+                                        ) : bodyError !== null ? (
+                                            <View className="items-center gap-3 px-6 py-10">
+                                                <Ionicons
+                                                    name="alert-circle-outline"
+                                                    size={28}
+                                                    color={danger}
+                                                />
+                                                <Text className="text-center text-base font-semibold text-foreground">
+                                                    Could not load message
+                                                </Text>
+                                                <Text className="text-center text-sm text-muted">
+                                                    {bodyError}
+                                                </Text>
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    onPress={() => {
+                                                        retryLoadBody(entry);
+                                                    }}
+                                                >
+                                                    <Ionicons
+                                                        name="refresh-outline"
+                                                        size={16}
+                                                        color={foreground}
+                                                    />
+                                                    <Button.Label>Retry</Button.Label>
+                                                </Button>
+                                            </View>
+                                        ) : body !== null ? (
+                                            <View className="pt-1 pb-2">
+                                                {body.calendarEvent !== null && renderCalendar ? (
+                                                    <CalendarInviteCard
+                                                        event={body.calendarEvent}
+                                                    />
+                                                ) : null}
+
+                                                {renderMode === "html" && body.htmlBody !== null ? (
+                                                    <HtmlEmailBody
+                                                        html={body.htmlBody}
+                                                        hasRemoteImages={body.hasRemoteImages}
+                                                        inlineCidDataUrls={body.inlineCidDataUrls}
+                                                    />
+                                                ) : body.textBody !== null ? (
+                                                    <ColorizedEmailBody
+                                                        body={body.textBody}
+                                                        colorize={colorizePlain}
+                                                    />
+                                                ) : (
+                                                    <Text className="px-4 py-6 text-sm text-muted">
+                                                        This message has no displayable body.
+                                                    </Text>
+                                                )}
+
+                                                {body.deliveryStatus !== null ? (
+                                                    <Card className="mx-4 my-2">
+                                                        <Card.Header>
+                                                            <Card.Title>Delivery status</Card.Title>
+                                                        </Card.Header>
+                                                        <Card.Body className="pt-2">
+                                                            <ColorizedEmailBody
+                                                                body={body.deliveryStatus}
+                                                                colorize={colorizeDsn}
+                                                            />
+                                                        </Card.Body>
+                                                    </Card>
+                                                ) : null}
+
+                                                {body.rfc822Summary !== null ? (
+                                                    <Card className="mx-4 my-2">
+                                                        <Card.Header>
+                                                            <Card.Title>
+                                                                Attached message
+                                                            </Card.Title>
+                                                        </Card.Header>
+                                                        <Card.Body className="pt-2">
+                                                            <ColorizedEmailBody
+                                                                body={body.rfc822Summary}
+                                                                colorize={colorizeRfc822}
+                                                            />
+                                                        </Card.Body>
+                                                    </Card>
+                                                ) : null}
+
+                                                <AttachmentList attachments={body.attachments} />
+                                            </View>
+                                        ) : null}
+                                    </Animated.View>
+                                ) : null}
+                            </View>
+                        </Animated.View>
+                    );
+                })}
             </ScrollView>
 
             <View

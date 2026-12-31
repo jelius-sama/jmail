@@ -9,12 +9,15 @@ import { useScrollToTop } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Button, Chip, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
+import type { BottomSheetRef } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { groupMessagesIntoThreads } from "@/src/mail";
+import type { MailThread } from "@/src/mail";
 import {
     accountsAtom,
     canLoadMoreForFilter,
@@ -29,9 +32,11 @@ import {
     selectedAccountIdAtom,
     syncAllAccounts,
 } from "@/src/state";
-import type { StoredMailMessage } from "@/src/state";
-import { MessageRow } from "@/src/views";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
+import { MessageActionsSheet, MessageRow } from "@/src/views";
+import type { MessageQuickAction } from "@/src/views";
 
+import { runMessageQuickAction } from "./message-quick-action";
 import type { MailStackParamList, MainTabParamList, RootStackParamList } from "./types";
 
 type HomeScreenProps = CompositeScreenProps<
@@ -51,7 +56,8 @@ function formatSyncTime(timestampMs: number): string {
 
 export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
-    const listRef = useRef<FlatList<StoredMailMessage>>(null);
+    const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
+    const actionSheetRef = useRef<BottomSheetRef | null>(null);
     useScrollToTop(listRef);
 
     const { toast } = useToast();
@@ -67,6 +73,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
     const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+    const [actionMessage, setActionMessage] = useState<StoredMailMessage | null>(null);
     const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
@@ -124,14 +131,15 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         return total;
     }, [inboxUnreadByAccount]);
 
-    const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(
+    const visibleThreads = useMemo<Array<MailThread<StoredMailMessage>>>(() => {
+        const filtered = filterMessages(
             messages,
             selectedAccountId,
             INBOX_FOLDER_FILTER,
             searchQuery,
             serverMatchedIds,
         );
+        return groupMessagesIntoThreads(filtered);
     }, [messages, searchQuery, selectedAccountId, serverMatchedIds]);
 
     const hasMoreOlder = useMemo<boolean>(() => {
@@ -222,10 +230,36 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         });
     }
 
+    function handleCacheUpdated(
+        nextFolders: Array<StoredMailFolder>,
+        nextMessages: Array<StoredMailMessage>,
+    ): void {
+        setFolders(nextFolders);
+        setMessages(nextMessages);
+    }
+
     function handleMessagePress(message: StoredMailMessage): void {
         navigation.navigate("message", {
             messageId: message.id,
             subject: message.subject,
+        });
+    }
+
+    function handleMessageLongPress(message: StoredMailMessage): void {
+        setActionMessage(message);
+        requestAnimationFrame(() => {
+            if (actionSheetRef.current !== null) {
+                void actionSheetRef.current.present();
+            }
+        });
+    }
+
+    function handleQuickAction(action: MessageQuickAction, message: StoredMailMessage): void {
+        void runMessageQuickAction(action, message, {
+            accounts,
+            folders,
+            toast,
+            onCacheUpdated: handleCacheUpdated,
         });
     }
 
@@ -384,10 +418,10 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
 
             <FlatList
                 ref={listRef}
-                data={visibleMessages}
-                keyExtractor={(item) => item.id}
+                data={visibleThreads}
+                keyExtractor={(item) => item.threadId}
                 contentContainerClassName={
-                    visibleMessages.length === 0 ? "flex-1 justify-center px-6 pb-24" : "pb-24"
+                    visibleThreads.length === 0 ? "flex-1 justify-center px-6 pb-24" : "pb-24"
                 }
                 onEndReachedThreshold={0.4}
                 onEndReached={handleLoadMore}
@@ -402,14 +436,19 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                     />
                 }
                 renderItem={({ item }) => {
-                    const color = accountColorById.get(item.accountId);
+                    const color = accountColorById.get(item.latestMessage.accountId);
                     const badgeColor = color !== undefined ? color : accent;
                     return (
                         <MessageRow
-                            message={item}
+                            message={item.latestMessage}
                             accountColor={badgeColor}
                             nowMs={referenceNowMs}
+                            threadCount={item.count}
+                            hasUnread={item.unreadCount > 0}
+                            hasFlagged={item.hasFlagged}
+                            hasAttachment={item.hasAttachmentHint}
                             onPress={handleMessagePress}
+                            onLongPress={handleMessageLongPress}
                         />
                     );
                 }}
@@ -472,6 +511,12 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 <Ionicons name="create-outline" size={20} color={accentForeground} />
                 <Text className="text-base font-semibold text-accent-foreground">Compose</Text>
             </Pressable>
+
+            <MessageActionsSheet
+                sheetRef={actionSheetRef}
+                message={actionMessage}
+                onAction={handleQuickAction}
+            />
         </View>
     );
 }
