@@ -8,7 +8,7 @@ import { Button, Card, Description, Input, Label, TextField, useToast } from "he
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { logInfo } from "@/src/utils";
 import { ServerCredentialsFields } from "@/src/views";
@@ -55,7 +55,10 @@ function getDefaultSmtpPort(security: MailSecurity): string {
 }
 
 export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactElement {
+    const insets = useSafeAreaInsets();
     const { toast } = useToast();
+
+    const canGoBack = navigation.canGoBack();
 
     const [email, setEmail] = useState<string>("");
     const [accountLabel, setAccountLabel] = useState<string>("");
@@ -88,7 +91,10 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
     }
 
     return (
-        <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+        <View
+            className="flex-1 bg-background"
+            style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
+        >
             <View className="h-1 w-full bg-accent" />
             <KeyboardAvoidingView
                 className="flex-1"
@@ -113,10 +119,14 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             variant="ghost"
                             size="sm"
                             onPress={() => {
-                                navigation.goBack();
+                                if (canGoBack) {
+                                    navigation.goBack();
+                                } else {
+                                    navigation.navigate("settings");
+                                }
                             }}
                         >
-                            Back
+                            {canGoBack ? "Back" : "Settings"}
                         </Button>
                     </View>
 
@@ -210,6 +220,6 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     </Button>
                 </View>
             </KeyboardAvoidingView>
-        </SafeAreaView>
+        </View>
     );
 }
