@@ -8,188 +8,188 @@
 name: Staging Builds
 
 on:
-  push:
-    branches:
-      - staging
-  workflow_dispatch:
+    push:
+        branches:
+            - staging
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
 
 jobs:
-  checks:
-    name: Format, lint, and typecheck
-    runs-on: ubuntu-latest
+    checks:
+        name: Format, lint, and typecheck
+        runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+            - name: Set up Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Check formatting
-        run: npm run format:check
+            - name: Check formatting
+              run: npm run format:check
 
-      - name: Run ESLint
-        run: npm run lint
+            - name: Run ESLint
+              run: npm run lint
 
-      - name: Run TypeScript typecheck
-        run: npm run typecheck
+            - name: Run TypeScript typecheck
+              run: npm run typecheck
 
-  android-apk:
-    name: Build Android APK
-    needs: [checks]
-    runs-on: ubuntu-latest
+    android-apk:
+        name: Build Android APK
+        needs: [checks]
+        runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+            - name: Set up Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+            - name: Set up Java
+              uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 17
 
-      - name: Install Android SDK components
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
-            "platform-tools" \
-            "platforms;android-36" \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
-            "ndk;27.1.12297006"
+            - name: Install Android SDK components
+              run: |
+                  SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+                  yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+                  "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+                    "platform-tools" \
+                    "platforms;android-36" \
+                    "platforms;android-37" \
+                    "build-tools;37.0.0" \
+                    "ndk;27.1.12297006"
 
-      - name: Install JavaScript dependencies
-        run: npm ci
+            - name: Install JavaScript dependencies
+              run: npm ci
 
-      - name: Generate Android project
-        env:
-          CI: "1"
-        run: npx expo prebuild --platform android --no-install
+            - name: Generate Android project
+              env:
+                  CI: "1"
+              run: npx expo prebuild --platform android --no-install
 
-      - name: Build release APK
-        run: |
-          cd android
-          ./gradlew assembleRelease --no-daemon
+            - name: Build release APK
+              run: |
+                  cd android
+                  ./gradlew assembleRelease --no-daemon
 
-      - name: Package APK artifact
-        run: |
-          SHORT_SHA="$(git rev-parse --short HEAD)"
-          APK_NAME="jmail-staging-${SHORT_SHA}.apk"
-          mkdir -p release
-          cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
-          (cd release && sha256sum "$APK_NAME" > SHA256SUMS-android.txt)
-          ls -lh release
+            - name: Package APK artifact
+              run: |
+                  SHORT_SHA="$(git rev-parse --short HEAD)"
+                  APK_NAME="jmail-staging-${SHORT_SHA}.apk"
+                  mkdir -p release
+                  cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
+                  (cd release && sha256sum "$APK_NAME" > SHA256SUMS-android.txt)
+                  ls -lh release
 
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: jmail-staging-android-apk
-          path: release/*
-          if-no-files-found: error
+            - name: Upload Android APK artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: jmail-staging-android-apk
+                  path: release/*
+                  if-no-files-found: error
 
-  ios-ipa:
-    name: Build unsigned iOS IPA
-    needs: [checks]
-    runs-on: macos-latest
+    ios-ipa:
+        name: Build unsigned iOS IPA
+        needs: [checks]
+        runs-on: macos-latest
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+            - name: Set up Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
 
-      - name: Install JavaScript dependencies
-        run: npm ci
+            - name: Install JavaScript dependencies
+              run: npm ci
 
-      - name: Generate iOS project
-        env:
-          CI: "1"
-        run: npx expo prebuild --platform ios --no-install
+            - name: Generate iOS project
+              env:
+                  CI: "1"
+              run: npx expo prebuild --platform ios --no-install
 
-      - name: Install CocoaPods
-        run: |
-          cd ios
-          pod install
+            - name: Install CocoaPods
+              run: |
+                  cd ios
+                  pod install
 
-      - name: Build unsigned iphoneos IPA
-        run: |
-          set -euo pipefail
-          SHORT_SHA="$(git rev-parse --short HEAD)"
-          IPA_NAME="jmail-staging-${SHORT_SHA}-unsigned.ipa"
-          cd ios
-          xcodebuild \
-            -workspace jmail.xcworkspace \
-            -scheme jmail \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
-          mkdir -p ../release Payload
-          cp -R build/Build/Products/Release-iphoneos/jmail.app Payload/
-          zip -qr "../release/${IPA_NAME}" Payload
-          rm -rf Payload
-          cd ../release
-          shasum -a 256 "$IPA_NAME" > SHA256SUMS-ios.txt
-          ls -lh .
+            - name: Build unsigned iphoneos IPA
+              run: |
+                  set -euo pipefail
+                  SHORT_SHA="$(git rev-parse --short HEAD)"
+                  IPA_NAME="jmail-staging-${SHORT_SHA}-unsigned.ipa"
+                  cd ios
+                  xcodebuild \
+                    -workspace jmail.xcworkspace \
+                    -scheme jmail \
+                    -configuration Release \
+                    -sdk iphoneos \
+                    -derivedDataPath build \
+                    CODE_SIGNING_ALLOWED=NO \
+                    CODE_SIGNING_REQUIRED=NO \
+                    CODE_SIGN_IDENTITY=""
+                  mkdir -p ../release Payload
+                  cp -R build/Build/Products/Release-iphoneos/jmail.app Payload/
+                  zip -qr "../release/${IPA_NAME}" Payload
+                  rm -rf Payload
+                  cd ../release
+                  shasum -a 256 "$IPA_NAME" > SHA256SUMS-ios.txt
+                  ls -lh .
 
-      - name: Upload unsigned iOS IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: jmail-staging-ios-ipa-unsigned
-          path: release/*
-          if-no-files-found: error
+            - name: Upload unsigned iOS IPA artifact
+              uses: actions/upload-artifact@v4
+              with:
+                  name: jmail-staging-ios-ipa-unsigned
+                  path: release/*
+                  if-no-files-found: error
 
-  release:
-    name: Publish rolling staging prerelease
-    needs: [android-apk, ios-ipa]
-    runs-on: ubuntu-latest
+    release:
+        name: Publish rolling staging prerelease
+        needs: [android-apk, ios-ipa]
+        runs-on: ubuntu-latest
 
-    permissions:
-      contents: write
+        permissions:
+            contents: write
 
-    steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: release
-          merge-multiple: true
+        steps:
+            - name: Download build artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  path: release
+                  merge-multiple: true
 
-      - name: List downloaded artifacts
-        run: ls -lh release
+            - name: List downloaded artifacts
+              run: ls -lh release
 
-      - name: Update staging prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          SHORT_SHA="${SHA:0:7}"
-          gh release delete staging --yes --cleanup-tag || true
-          gh release create staging release/* \
-            --target "$SHA" \
-            --prerelease \
-            --title "Staging build (${SHORT_SHA})" \
-            --notes "Automated staging build for commit ${SHA}."
+            - name: Update staging prerelease
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SHA: ${{ github.sha }}
+              run: |
+                  set -euo pipefail
+                  SHORT_SHA="${SHA:0:7}"
+                  gh release delete staging --yes --cleanup-tag || true
+                  gh release create staging release/* \
+                    --target "$SHA" \
+                    --prerelease \
+                    --title "Staging build (${SHORT_SHA})" \
+                    --notes "Automated staging build for commit ${SHA}."
