@@ -6,6 +6,12 @@
 export { FolderMessagesScreen } from "./folder-messages";
 export { FoldersScreen } from "./folders";
 export { HomeScreen } from "./home";
+export { MessageScreen } from "./message";
 export { OnboardingScreen } from "./onboarding";
 export { SettingsScreen } from "./settings";
-export type { FoldersStackParamList, MainTabParamList, RootStackParamList } from "./types";
+export type {
+    FoldersStackParamList,
+    MailStackParamList,
+    MainTabParamList,
+    RootStackParamList,
+} from "./types";
