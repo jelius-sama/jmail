@@ -57,12 +57,12 @@ interface MailboxStatusCounts {
     unseen: number;
 }
 
-function quoteImapString(value: string): string {
+export function quoteImapString(value: string): string {
     const escaped = value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
     return `"${escaped}"`;
 }
 
-function assertImapOk(response: string, step: string): void {
+export function assertImapOk(response: string, step: string): void {
     if (!response.startsWith("OK")) {
         throw new Error(`IMAP ${step} failed: ${response}`);
     }
@@ -79,7 +79,7 @@ function extractLiteralSize(line: string): number | null {
     return Number.isNaN(parsed) ? null : parsed;
 }
 
-async function readTaggedResponse(
+export async function readTaggedResponse(
     socket: LineSocket,
     tag: string,
     step: string,
@@ -408,7 +408,7 @@ function shouldSyncHeadersForMailbox(mailbox: ImapMailbox): boolean {
     return mailbox.isSelectable && mailbox.specialUse !== null;
 }
 
-async function openAuthenticatedImapSocket(
+export async function openAuthenticatedImapSocket(
     endpoint: MailServerEndpoint,
     timeoutMs: number | null,
 ): Promise<{ socket: LineSocket; nextTag: () => string }> {
@@ -771,28 +771,25 @@ export function createTcpImapTransport(): ImapTransport {
                         continue;
                     }
 
-                    const statusTag = nextTag();
-                    socket.sendLine(
-                        `${statusTag} STATUS ${quoteImapString(mailbox.path)} (MESSAGES UNSEEN)`,
-                    );
-                    const statusResponse = await readTaggedResponse(
-                        socket,
-                        statusTag,
-                        `STATUS ${mailbox.path}`,
-                    );
-                    const statusCounts = statusResponse.status.startsWith("OK")
-                        ? parseStatusCounts(statusResponse.lines)
-                        : null;
-                    const totalCount = statusCounts !== null ? statusCounts.messages : 0;
-                    const unreadCount = statusCounts !== null ? statusCounts.unseen : 0;
-
                     if (!options.syncHeaders || !shouldSyncHeadersForMailbox(mailbox)) {
+                        const statusTag = nextTag();
+                        socket.sendLine(
+                            `${statusTag} STATUS ${quoteImapString(mailbox.path)} (MESSAGES UNSEEN)`,
+                        );
+                        const statusResponse = await readTaggedResponse(
+                            socket,
+                            statusTag,
+                            `STATUS ${mailbox.path}`,
+                        );
+                        const statusCounts = statusResponse.status.startsWith("OK")
+                            ? parseStatusCounts(statusResponse.lines)
+                            : null;
                         folderResults.push({
                             mailbox,
                             uidValidity: null,
                             uidNext: null,
-                            totalCount,
-                            unreadCount,
+                            totalCount: statusCounts !== null ? statusCounts.messages : 0,
+                            unreadCount: statusCounts !== null ? statusCounts.unseen : 0,
                             syncedHeaders: false,
                             resetCache: false,
                             fetchedMessages: [],
@@ -802,6 +799,8 @@ export function createTcpImapTransport(): ImapTransport {
                         continue;
                     }
 
+                    // Select directly without a preceding STATUS call so servers do not
+                    // open the mailbox index twice (RFC 3501 §6.3.10).
                     const selectTag = nextTag();
                     socket.sendLine(`${selectTag} SELECT ${quoteImapString(mailbox.path)}`);
                     const selectResponse = await readTaggedResponse(
@@ -820,8 +819,8 @@ export function createTcpImapTransport(): ImapTransport {
                             mailbox,
                             uidValidity: null,
                             uidNext: null,
-                            totalCount,
-                            unreadCount,
+                            totalCount: 0,
+                            unreadCount: 0,
                             syncedHeaders: false,
                             resetCache: false,
                             fetchedMessages: [],
@@ -846,6 +845,7 @@ export function createTcpImapTransport(): ImapTransport {
                     const fetchedMessages: Array<ImapMessageHeader> = [];
                     const flagUpdates: Array<ImapMessageFlags> = [];
                     let reconciledMinUid: number | null = null;
+                    let fetchedWholeMailbox = false;
 
                     if (selectInfo.exists > 0) {
                         if (isInitial) {
@@ -853,6 +853,7 @@ export function createTcpImapTransport(): ImapTransport {
                                 1,
                                 selectInfo.exists - options.initialLimit + 1,
                             );
+                            fetchedWholeMailbox = startSeq === 1;
                             const fetchTag = nextTag();
                             socket.sendLine(
                                 `${fetchTag} FETCH ${String(startSeq)}:${String(selectInfo.exists)} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
@@ -921,6 +922,30 @@ export function createTcpImapTransport(): ImapTransport {
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    let unreadCount = 0;
+
+                    if (selectInfo.exists > 0) {
+                        if (fetchedWholeMailbox) {
+                            for (const msg of fetchedMessages) {
+                                if (!msg.isSeen) {
+                                    unreadCount += 1;
+                                }
+                            }
+                        } else {
+                            const unseenTag = nextTag();
+                            socket.sendLine(`${unseenTag} SEARCH UNSEEN`);
+                            const unseenRes = await readTaggedResponse(
+                                socket,
+                                unseenTag,
+                                `SEARCH UNSEEN ${mailbox.path}`,
+                            );
+
+                            if (unseenRes.status.startsWith("OK")) {
+                                unreadCount = parseSearchUids(unseenRes.lines).length;
                             }
                         }
                     }

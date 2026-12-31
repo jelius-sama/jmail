@@ -15,6 +15,8 @@ export {
 } from "./html-email";
 export type { HtmlEmailRenderOptions } from "./html-email";
 export { createTcpImapTransport } from "./imap";
+export { startImapIdleWatcher } from "./imap-idle";
+export type { ImapIdleCallbacks, ImapIdleHandle } from "./imap-idle";
 export { openLineSocket } from "./line-socket";
 export type { LineSocket } from "./line-socket";
 export {

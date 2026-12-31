@@ -35,6 +35,7 @@ type PendingReader = PendingLineReader | PendingBytesReader;
 export interface LineSocket {
     sendLine: (line: string) => void;
     readLine: (step: string) => Promise<string>;
+    readLineWithTimeout: (step: string, overrideTimeoutMs: number) => Promise<string>;
     readUtf8Bytes: (byteCount: number, step: string) => Promise<string>;
     prepareForStartTls: () => void;
     upgradeToTls: (host: string) => Promise<void>;
@@ -192,6 +193,38 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
 
     attachListeners(activeSocket);
 
+    function readLineInternal(step: string, waitMs: number): Promise<string> {
+        if (pendingReaders.length === 0) {
+            const ready = takeNextLine();
+
+            if (ready !== null) {
+                return Promise.resolve(ready);
+            }
+        }
+
+        if (closedError !== null) {
+            return Promise.reject(closedError);
+        }
+
+        return new Promise<string>((resolve, reject) => {
+            const timerId = setTimeout(() => {
+                const index = pendingReaders.findIndex((entry) => entry.resolve === resolve);
+
+                if (index !== -1) {
+                    pendingReaders.splice(index, 1);
+                }
+
+                reject(
+                    new Error(
+                        `Timed out waiting for server response during ${step} (${String(waitMs)}ms).`,
+                    ),
+                );
+            }, waitMs);
+
+            pendingReaders.push({ kind: "line", resolve, reject, timerId });
+        });
+    }
+
     return {
         sendLine(line: string): void {
             if (closedError !== null) {
@@ -202,35 +235,11 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
         },
 
         readLine(step: string): Promise<string> {
-            if (pendingReaders.length === 0) {
-                const ready = takeNextLine();
+            return readLineInternal(step, timeoutMs);
+        },
 
-                if (ready !== null) {
-                    return Promise.resolve(ready);
-                }
-            }
-
-            if (closedError !== null) {
-                return Promise.reject(closedError);
-            }
-
-            return new Promise<string>((resolve, reject) => {
-                const timerId = setTimeout(() => {
-                    const index = pendingReaders.findIndex((entry) => entry.resolve === resolve);
-
-                    if (index !== -1) {
-                        pendingReaders.splice(index, 1);
-                    }
-
-                    reject(
-                        new Error(
-                            `Timed out waiting for server response during ${step} (${String(timeoutMs)}ms).`,
-                        ),
-                    );
-                }, timeoutMs);
-
-                pendingReaders.push({ kind: "line", resolve, reject, timerId });
-            });
+        readLineWithTimeout(step: string, overrideTimeoutMs: number): Promise<string> {
+            return readLineInternal(step, overrideTimeoutMs);
         },
 
         readUtf8Bytes(byteCount: number, step: string): Promise<string> {
