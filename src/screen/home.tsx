@@ -27,8 +27,17 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         once account setup is ready.
                     </Card.Description>
                 </Card.Header>
-                <Card.Footer className="pt-3">
+                <Card.Footer className="gap-2 pt-3">
                     <Button
+                        className="w-full"
+                        onPress={() => {
+                            navigation.navigate("onboarding");
+                        }}
+                    >
+                        Preview Onboarding
+                    </Button>
+                    <Button
+                        variant="secondary"
                         className="w-full"
                         onPress={() => {
                             navigation.navigate("settings");

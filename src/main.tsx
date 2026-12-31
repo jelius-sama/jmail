@@ -17,15 +17,16 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 
-import { HomeScreen, SettingsScreen } from "@/src/screen";
+import { HomeScreen, OnboardingScreen, SettingsScreen } from "@/src/screen";
 import type { RootStackParamList } from "@/src/screen";
-import { themePreferenceAtom } from "@/src/state";
+import { hasAccountAtom, themePreferenceAtom } from "@/src/state";
 
 Uniwind.setTheme("dark");
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 function AppNavigator(): ReactElement {
+    const hasAccount = useAtomValue(hasAccountAtom);
     const preference = useAtomValue(themePreferenceAtom);
     const { theme } = useUniwind();
     const isDark = theme === "dark";
@@ -64,7 +65,7 @@ function AppNavigator(): ReactElement {
     return (
         <NavigationContainer theme={navigationTheme}>
             <Stack.Navigator
-                initialRouteName="home"
+                initialRouteName={hasAccount ? "home" : "onboarding"}
                 screenOptions={{
                     headerStyle: { backgroundColor: surface },
                     headerTintColor: foreground,
@@ -72,7 +73,26 @@ function AppNavigator(): ReactElement {
                     contentStyle: { backgroundColor: background },
                 }}
             >
-                <Stack.Screen name="home" component={HomeScreen} options={{ title: "Inbox" }} />
+                {!hasAccount ? (
+                    <Stack.Screen
+                        name="onboarding"
+                        component={OnboardingScreen}
+                        options={{ headerShown: false }}
+                    />
+                ) : (
+                    <>
+                        <Stack.Screen
+                            name="home"
+                            component={HomeScreen}
+                            options={{ title: "Inbox" }}
+                        />
+                        <Stack.Screen
+                            name="onboarding"
+                            component={OnboardingScreen}
+                            options={{ headerShown: false }}
+                        />
+                    </>
+                )}
                 <Stack.Screen
                     name="settings"
                     component={SettingsScreen}

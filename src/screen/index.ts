@@ -4,5 +4,6 @@
  */
 
 export { HomeScreen } from "./home";
+export { OnboardingScreen } from "./onboarding";
 export { SettingsScreen } from "./settings";
 export type { RootStackParamList } from "./types";
