@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
+#
+# Builds the Android release APK on version tag pushes and attaches it to a
+# Forgejo release using the annotated tag message. Official releases do not
+# ship an iOS IPA (unsigned staging IPAs are built on the GitHub Actions
+# mirror from the `staging` branch).
+
+name: Build and Attach Android Release
+
+on:
+    push:
+        tags:
+            - "v*"
+
+jobs:
+    build-and-release:
+        name: Build and release Android APK
+        runs-on: ubuntu-latest
+
+        container:
+            image: node:22-bookworm
+
+        steps:
+            - name: Install system prerequisites
+              run: |
+                  set -euo pipefail
+                  apt-get update
+                  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                      ca-certificates \
+                      coreutils \
+                      curl \
+                      git \
+                      openjdk-17-jdk-headless \
+                      unzip
+                  rm -rf /var/lib/apt/lists/*
+
+            - name: Checkout repository
+              uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Install Android SDK components
+              run: |
+                  set -euo pipefail
+                  ANDROID_HOME="/opt/android-sdk"
+                  CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+                  mkdir -p "${ANDROID_HOME}/cmdline-tools"
+                  curl -fsSL "${CMDLINE_TOOLS_URL}" -o /tmp/cmdline-tools.zip
+                  unzip -q /tmp/cmdline-tools.zip -d "${ANDROID_HOME}/cmdline-tools"
+                  mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest"
+                  rm -f /tmp/cmdline-tools.zip
+
+                  SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+                  yes | "${SDKMANAGER}" --sdk_root="${ANDROID_HOME}" --licenses > /dev/null || true
+                  "${SDKMANAGER}" --sdk_root="${ANDROID_HOME}" \
+                      "platform-tools" \
+                      "platforms;android-36" \
+                      "platforms;android-37.0" \
+                      "build-tools;37.0.0" \
+                      "ndk;27.1.12297006"
+                  if [ -d "${ANDROID_HOME}/platforms/android-37.0" ] && [ ! -e "${ANDROID_HOME}/platforms/android-37" ]; then
+                      ln -s "${ANDROID_HOME}/platforms/android-37.0" "${ANDROID_HOME}/platforms/android-37"
+                  fi
+
+                  echo "ANDROID_HOME=${ANDROID_HOME}" >> "${FORGEJO_ENV}"
+                  echo "ANDROID_SDK_ROOT=${ANDROID_HOME}" >> "${FORGEJO_ENV}"
+                  echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "${FORGEJO_ENV}"
+                  echo "${ANDROID_HOME}/cmdline-tools/latest/bin" >> "${FORGEJO_PATH}"
+                  echo "${ANDROID_HOME}/platform-tools" >> "${FORGEJO_PATH}"
+
+            - name: Install JavaScript dependencies
+              run: npm ci
+
+            - name: Run checks
+              run: |
+                  npm run format:check
+                  npm run lint
+                  npm run typecheck
+
+            - name: Generate Android project
+              env:
+                  CI: "1"
+              run: npx expo prebuild --platform android --no-install
+
+            - name: Build release APK (arm64-v8a)
+              run: |
+                  set -euo pipefail
+                  cd android
+                  ./gradlew assembleRelease \
+                      -PreactNativeArchitectures=arm64-v8a \
+                      --build-cache \
+                      --parallel \
+                      --no-daemon
+
+            - name: Package APK artifact
+              run: |
+                  set -euo pipefail
+                  TAG="${{ forgejo.ref_name }}"
+                  APK_NAME="jmail-${TAG}-android-arm64.apk"
+                  mkdir -p release
+                  cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
+                  (cd release && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+                  ls -lh release
+
+            - name: Extract annotated tag message
+              id: tag_info
+              run: |
+                  set -euo pipefail
+                  TAG="${{ forgejo.ref_name }}"
+                  git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+
+                  TITLE="${TAG}"
+                  BODY=""
+
+                  if [ "$(git cat-file -t "refs/tags/${TAG}")" = "tag" ]; then
+                      SUBJECT="$(git for-each-ref "refs/tags/${TAG}" --format='%(contents:subject)')"
+                      [ -n "${SUBJECT}" ] && TITLE="${SUBJECT}"
+                      BODY="$(git for-each-ref "refs/tags/${TAG}" --format='%(contents:body)')"
+                  fi
+
+                  echo "title=${TITLE}" >> "${FORGEJO_OUTPUT}"
+                  {
+                      echo "notes<<EOF"
+                      printf '%s\n' "${BODY}"
+                      echo "EOF"
+                  } >> "${FORGEJO_OUTPUT}"
+
+            - name: Create Forgejo release and upload artifacts
+              uses: actions/forgejo-release@v2.13.4
+              with:
+                  direction: upload
+                  tag: ${{ forgejo.ref_name }}
+                  title: ${{ steps.tag_info.outputs.title }}
+                  release-notes: ${{ steps.tag_info.outputs.notes }}
+                  release-dir: release
+                  token: ${{ forge.token }}
