@@ -25,16 +25,27 @@ export {
     applyAccountSyncResults,
     applyOlderMessagesResult,
     deleteMailForAccount,
+    getCachedMessageBody,
     getCachedUidsSet,
+    getCachedWkdKey,
     getFolderCacheStats,
     getFolderSyncStates,
     listMailFolders,
     listMailMessages,
     makeMessageId,
     markFolderOldestReached,
+    removeLocalMessage,
+    saveCachedMessageBody,
+    saveCachedWkdKey,
+    updateLocalMessageFlags,
     upsertFetchedMessages,
 } from "./mail-store";
-export type { StoredMailFolder, StoredMailMessage } from "./mail-store";
+export type {
+    StoredMailFolder,
+    StoredMailMessage,
+    StoredMessageBody,
+    StoredWkdKey,
+} from "./mail-store";
 export {
     ACCOUNT_BADGE_COLORS,
     canLoadMoreForFilter,
@@ -53,6 +64,12 @@ export {
     syncAllAccounts,
 } from "./mail-sync";
 export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
+export {
+    archiveMessageAction,
+    deleteMessageAction,
+    loadMessageBody,
+    setMessageFlagsAction,
+} from "./message-actions";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,
