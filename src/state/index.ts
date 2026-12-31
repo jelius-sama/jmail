@@ -31,19 +31,17 @@ export {
 export type { StoredMailFolder, StoredMailMessage } from "./mail-store";
 export {
     ACCOUNT_BADGE_COLORS,
-    DEFAULT_FOLDER_FILTER,
     filterMessages,
     getAccountBadgeColor,
-    getFolderFilterTitle,
+    INBOX_FOLDER_FILTER,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
     selectedAccountIdAtom,
-    selectedFolderFilterAtom,
     shouldRunAutoSync,
     syncAllAccounts,
 } from "./mail-sync";
-export type { FolderFilter, MailSyncStatus, SyncCallbacks } from "./mail-sync";
+export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,

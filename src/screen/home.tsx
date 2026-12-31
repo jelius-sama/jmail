@@ -5,35 +5,25 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import { useScrollToTop } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, useThemeColor, useToast } from "heroui-native";
+import { Button, Chip, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import {
-    ActivityIndicator,
-    FlatList,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    Text,
-    TextInput,
-    View,
-} from "react-native";
+import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     accountsAtom,
-    DEFAULT_FOLDER_FILTER,
     filterMessages,
     getAccountBadgeColor,
-    getFolderFilterTitle,
+    INBOX_FOLDER_FILTER,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
     selectedAccountIdAtom,
-    selectedFolderFilterAtom,
     syncAllAccounts,
 } from "@/src/state";
 import type { StoredMailMessage } from "@/src/state";
@@ -55,12 +45,14 @@ function formatSyncTime(timestampMs: number): string {
 
 export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
+    const listRef = useRef<FlatList<StoredMailMessage>>(null);
+    useScrollToTop(listRef);
+
     const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
     const [selectedAccountId, setSelectedAccountId] = useAtom(selectedAccountIdAtom);
-    const [folderFilter, setFolderFilter] = useAtom(selectedFolderFilterAtom);
     const [syncStatus, setSyncStatus] = useAtom(mailSyncStatusAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
@@ -122,20 +114,18 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     }, [inboxUnreadByAccount]);
 
     const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(messages, selectedAccountId, folderFilter, searchQuery);
-    }, [folderFilter, messages, searchQuery, selectedAccountId]);
+        return filterMessages(messages, selectedAccountId, INBOX_FOLDER_FILTER, searchQuery);
+    }, [messages, searchQuery, selectedAccountId]);
 
     const selectedAccountLabel =
-        selectedAccountId !== null
-            ? accountLabelById.get(selectedAccountId) !== undefined
-                ? (accountLabelById.get(selectedAccountId) as string)
-                : null
-            : null;
-    const screenTitle = getFolderFilterTitle(folderFilter, selectedAccountLabel);
-    const isNonInboxFilter = folderFilter.kind !== "special" || folderFilter.special !== "inbox";
+        selectedAccountId !== null ? accountLabelById.get(selectedAccountId) : undefined;
+    const screenTitle = selectedAccountLabel !== undefined ? selectedAccountLabel : "All inboxes";
+    const isBackgroundSyncing = syncStatus.source === "background";
+    const isManualRefreshing = syncStatus.source === "manual";
+    const isSyncing = syncStatus.source !== "idle";
 
-    function triggerSync(): void {
-        void syncAllAccounts(accounts, {
+    function triggerSync(source: "background" | "manual"): void {
+        void syncAllAccounts(accounts, source, {
             onStatusChange: setSyncStatus,
             onCacheUpdated(nextFolders, nextMessages): void {
                 setFolders(nextFolders);
@@ -174,25 +164,9 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         <View className="flex-1 bg-background" style={{ paddingTop: headerTopPadding }}>
             <View className="gap-3 border-b border-border px-4 pt-2 pb-3">
                 <View className="flex-row items-center justify-between gap-3">
-                    <View className="flex-1 flex-row items-center gap-2">
-                        {isNonInboxFilter ? (
-                            <Pressable
-                                accessibilityLabel="Back to all inboxes"
-                                className="rounded-full bg-surface-secondary p-1.5"
-                                onPress={() => {
-                                    setFolderFilter(DEFAULT_FOLDER_FILTER);
-                                }}
-                            >
-                                <Ionicons name="chevron-back" size={18} color={foreground} />
-                            </Pressable>
-                        ) : null}
-                        <Text
-                            numberOfLines={1}
-                            className="flex-1 text-3xl font-bold text-foreground"
-                        >
-                            {screenTitle}
-                        </Text>
-                    </View>
+                    <Text numberOfLines={1} className="flex-1 text-3xl font-bold text-foreground">
+                        {screenTitle}
+                    </Text>
 
                     <Button
                         size="sm"
@@ -206,67 +180,39 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                     </Button>
                 </View>
 
-                <View className="flex-row items-center gap-2 rounded-xl bg-surface px-3 py-2">
-                    <Ionicons name="search-outline" size={18} color={muted} />
-                    <TextInput
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        placeholder="Search mail"
-                        placeholderTextColor={muted}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="search"
-                        className="flex-1 py-0 text-base text-foreground"
-                    />
-                    {searchQuery.length > 0 ? (
-                        <Pressable
-                            accessibilityLabel="Clear search"
-                            onPress={() => {
-                                setSearchQuery("");
-                            }}
-                        >
-                            <Ionicons name="close-circle" size={18} color={muted} />
-                        </Pressable>
-                    ) : null}
-                </View>
+                <SearchField value={searchQuery} onChange={setSearchQuery}>
+                    <SearchField.Group>
+                        <SearchField.SearchIcon />
+                        <SearchField.Input
+                            placeholder="Search mail"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            returnKeyType="search"
+                        />
+                        <SearchField.ClearButton />
+                    </SearchField.Group>
+                </SearchField>
 
                 <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
                     contentContainerClassName="gap-2"
                 >
-                    <Pressable
-                        className={
-                            selectedAccountId === null && !isNonInboxFilter
-                                ? "flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5"
-                                : "flex-row items-center gap-1.5 rounded-full bg-surface-secondary px-3.5 py-1.5"
-                        }
+                    <Chip
+                        size="md"
+                        variant={selectedAccountId === null ? "primary" : "secondary"}
+                        color={selectedAccountId === null ? "accent" : "default"}
                         onPress={() => {
                             setSelectedAccountId(null);
-                            setFolderFilter(DEFAULT_FOLDER_FILTER);
                         }}
                     >
-                        <Text
-                            className={
-                                selectedAccountId === null && !isNonInboxFilter
-                                    ? "text-sm font-semibold text-background"
-                                    : "text-sm font-medium text-foreground"
-                            }
-                        >
-                            All
-                        </Text>
+                        <Chip.Label className="font-semibold">All</Chip.Label>
                         {totalInboxUnread > 0 ? (
-                            <Text
-                                className={
-                                    selectedAccountId === null && !isNonInboxFilter
-                                        ? "text-xs font-semibold text-background"
-                                        : "text-xs font-medium text-muted"
-                                }
-                            >
+                            <Chip.Label className="text-xs opacity-80">
                                 {String(totalInboxUnread)}
-                            </Text>
+                            </Chip.Label>
                         ) : null}
-                    </Pressable>
+                    </Chip>
 
                     {accounts.map((account, index) => {
                         const isSelected = selectedAccountId === account.id;
@@ -275,13 +221,11 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         const unreadCount = unread !== undefined ? unread : 0;
 
                         return (
-                            <Pressable
+                            <Chip
                                 key={account.id}
-                                className={
-                                    isSelected
-                                        ? "flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5"
-                                        : "flex-row items-center gap-1.5 rounded-full bg-surface-secondary px-3.5 py-1.5"
-                                }
+                                size="md"
+                                variant={isSelected ? "primary" : "secondary"}
+                                color={isSelected ? "accent" : "default"}
                                 onPress={() => {
                                     setSelectedAccountId(account.id);
                                 }}
@@ -290,52 +234,39 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                                     className="h-2 w-2 rounded-full"
                                     style={{ backgroundColor: badgeColor }}
                                 />
-                                <Text
-                                    numberOfLines={1}
-                                    className={
-                                        isSelected
-                                            ? "max-w-32 text-sm font-semibold text-background"
-                                            : "max-w-32 text-sm font-medium text-foreground"
-                                    }
-                                >
+                                <Chip.Label numberOfLines={1} className="max-w-32 font-medium">
                                     {account.label}
-                                </Text>
+                                </Chip.Label>
                                 {unreadCount > 0 ? (
-                                    <Text
-                                        className={
-                                            isSelected
-                                                ? "text-xs font-semibold text-background"
-                                                : "text-xs font-medium text-muted"
-                                        }
-                                    >
+                                    <Chip.Label className="text-xs opacity-80">
                                         {String(unreadCount)}
-                                    </Text>
+                                    </Chip.Label>
                                 ) : null}
-                            </Pressable>
+                            </Chip>
                         );
                     })}
                 </ScrollView>
 
-                {syncStatus.isSyncing || syncStatus.errorMessage !== null ? (
+                {isBackgroundSyncing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
-                        {syncStatus.isSyncing ? (
-                            <>
-                                <ActivityIndicator size="small" color={accent} />
-                                <Text className="text-xs text-muted">Syncing mail...</Text>
-                            </>
-                        ) : (
-                            <>
-                                <Ionicons name="alert-circle-outline" size={14} color={danger} />
-                                <Text numberOfLines={1} className="flex-1 text-xs text-danger">
-                                    {syncStatus.errorMessage}
-                                </Text>
-                                <Pressable onPress={triggerSync}>
-                                    <Text className="text-xs font-semibold text-accent">Retry</Text>
-                                </Pressable>
-                            </>
-                        )}
+                        <Spinner size="sm" color={accent} />
+                        <Text className="text-xs text-muted">Syncing mail...</Text>
                     </View>
-                ) : syncStatus.lastSyncedAt !== null ? (
+                ) : syncStatus.errorMessage !== null && !isManualRefreshing ? (
+                    <View className="flex-row items-center gap-2 pt-0.5">
+                        <Ionicons name="alert-circle-outline" size={14} color={danger} />
+                        <Text numberOfLines={1} className="flex-1 text-xs text-danger">
+                            {syncStatus.errorMessage}
+                        </Text>
+                        <Pressable
+                            onPress={() => {
+                                triggerSync("background");
+                            }}
+                        >
+                            <Text className="text-xs font-semibold text-accent">Retry</Text>
+                        </Pressable>
+                    </View>
+                ) : !isManualRefreshing && syncStatus.lastSyncedAt !== null ? (
                     <Text className="text-xs text-muted">
                         Updated {formatSyncTime(syncStatus.lastSyncedAt)}
                     </Text>
@@ -343,6 +274,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
             </View>
 
             <FlatList
+                ref={listRef}
                 data={visibleMessages}
                 keyExtractor={(item) => item.id}
                 contentContainerClassName={
@@ -350,8 +282,10 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 }
                 refreshControl={
                     <RefreshControl
-                        refreshing={syncStatus.isSyncing}
-                        onRefresh={triggerSync}
+                        refreshing={isManualRefreshing}
+                        onRefresh={() => {
+                            triggerSync("manual");
+                        }}
                         tintColor={accent}
                         colors={[accent]}
                     />
@@ -384,7 +318,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         <Text className="text-center text-lg font-semibold text-foreground">
                             {searchQuery.trim().length > 0
                                 ? "No matching messages"
-                                : syncStatus.isSyncing
+                                : isSyncing
                                   ? "Syncing your mailbox..."
                                   : "No messages yet"}
                         </Text>
@@ -393,8 +327,14 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                                 ? "Try a different sender or subject."
                                 : "Pull down to sync mail from your IMAP server."}
                         </Text>
-                        {searchQuery.trim().length === 0 && !syncStatus.isSyncing ? (
-                            <Button variant="secondary" size="sm" onPress={triggerSync}>
+                        {searchQuery.trim().length === 0 && !isSyncing ? (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onPress={() => {
+                                    triggerSync("background");
+                                }}
+                            >
                                 <Ionicons name="sync-outline" size={16} color={foreground} />
                                 <Button.Label>Sync now</Button.Label>
                             </Button>

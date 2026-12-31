@@ -25,13 +25,15 @@ export type FolderFilter =
       }
     | { kind: "mailbox"; accountId: string; path: string; label: string };
 
+export type MailSyncSource = "idle" | "background" | "manual";
+
 export interface MailSyncStatus {
-    isSyncing: boolean;
+    source: MailSyncSource;
     lastSyncedAt: number | null;
     errorMessage: string | null;
 }
 
-export const DEFAULT_FOLDER_FILTER: FolderFilter = { kind: "special", special: "inbox" };
+export const INBOX_FOLDER_FILTER: FolderFilter = { kind: "special", special: "inbox" };
 
 // Distinct Catppuccin-harmonized indicator colors for account badges.
 export const ACCOUNT_BADGE_COLORS: ReadonlyArray<string> = [
@@ -49,47 +51,14 @@ const AUTO_SYNC_MIN_INTERVAL_MS = 60 * 1000;
 export const mailFoldersAtom = atom<Array<StoredMailFolder>>(listMailFolders());
 export const mailMessagesAtom = atom<Array<StoredMailMessage>>(listMailMessages());
 export const selectedAccountIdAtom = atom<string | null>(null);
-export const selectedFolderFilterAtom = atom<FolderFilter>(DEFAULT_FOLDER_FILTER);
 export const mailSyncStatusAtom = atom<MailSyncStatus>({
-    isSyncing: false,
+    source: "idle",
     lastSyncedAt: null,
     errorMessage: null,
 });
 
 export function getAccountBadgeColor(index: number): string {
     return ACCOUNT_BADGE_COLORS[index % ACCOUNT_BADGE_COLORS.length];
-}
-
-export function getFolderFilterTitle(filter: FolderFilter, accountLabel: string | null): string {
-    if (filter.kind === "mailbox") {
-        return filter.label;
-    }
-
-    if (filter.special === "inbox") {
-        return accountLabel !== null ? accountLabel : "All inboxes";
-    }
-
-    if (filter.special === "starred") {
-        return "Starred";
-    }
-
-    if (filter.special === "drafts") {
-        return "Drafts";
-    }
-
-    if (filter.special === "sent") {
-        return "Sent";
-    }
-
-    if (filter.special === "archive") {
-        return "Archive";
-    }
-
-    if (filter.special === "spam") {
-        return "Spam";
-    }
-
-    return "Trash";
 }
 
 export function filterMessages(
@@ -137,6 +106,7 @@ export function filterMessages(
 }
 
 let inFlightSync: Promise<void> | null = null;
+let activeSyncSource: MailSyncSource = "idle";
 let lastCompletedSyncAt: number | null = null;
 
 export interface SyncCallbacks {
@@ -158,12 +128,13 @@ export function shouldRunAutoSync(nowMs: number): boolean {
 
 export function syncAllAccounts(
     accounts: ReadonlyArray<StoredAccount>,
+    source: "background" | "manual",
     callbacks: SyncCallbacks,
 ): Promise<void> {
     if (accounts.length === 0) {
         callbacks.onCacheUpdated([], []);
         callbacks.onStatusChange({
-            isSyncing: false,
+            source: "idle",
             lastSyncedAt: null,
             errorMessage: null,
         });
@@ -171,14 +142,26 @@ export function syncAllAccounts(
     }
 
     if (inFlightSync !== null) {
+        // If a user pulls to refresh during a background sync, move the single
+        // active indicator to the pull-to-refresh spinner instead of showing both.
+        if (source === "manual" && activeSyncSource !== "manual") {
+            activeSyncSource = "manual";
+            callbacks.onStatusChange({
+                source: "manual",
+                lastSyncedAt: lastCompletedSyncAt,
+                errorMessage: null,
+            });
+        }
+
         return inFlightSync;
     }
 
     const transport = createTcpImapTransport();
+    activeSyncSource = source;
 
     const runPromise = (async function runSync(): Promise<void> {
         callbacks.onStatusChange({
-            isSyncing: true,
+            source: activeSyncSource,
             lastSyncedAt: lastCompletedSyncAt,
             errorMessage: null,
         });
@@ -233,9 +216,10 @@ export function syncAllAccounts(
 
         const finishedAt = Date.now();
         lastCompletedSyncAt = finishedAt;
+        activeSyncSource = "idle";
 
         callbacks.onStatusChange({
-            isSyncing: false,
+            source: "idle",
             lastSyncedAt: finishedAt,
             errorMessage: errors.length > 0 ? errors[0] : null,
         });
@@ -243,6 +227,7 @@ export function syncAllAccounts(
 
     inFlightSync = runPromise.finally(function clearInFlight(): void {
         inFlightSync = null;
+        activeSyncSource = "idle";
     });
 
     return inFlightSync;
