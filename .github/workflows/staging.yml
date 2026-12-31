@@ -64,16 +64,29 @@ jobs:
                   distribution: temurin
                   java-version: 17
 
+            - name: Cache Gradle
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ~/.gradle/caches
+                      ~/.gradle/wrapper
+                  key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
+                  restore-keys: |
+                      gradle-${{ runner.os }}-
+
             - name: Install Android SDK components
               run: |
                   SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-                  yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+                  yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
                   "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
-                    "platform-tools" \
-                    "platforms;android-36" \
-                    "platforms;android-37" \
-                    "build-tools;37.0.0" \
-                    "ndk;27.1.12297006"
+                      "platform-tools" \
+                      "platforms;android-36" \
+                      "platforms;android-37.0" \
+                      "build-tools;37.0.0" \
+                      "ndk;27.1.12297006"
+                  if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+                      ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+                  fi
 
             - name: Install JavaScript dependencies
               run: npm ci
@@ -127,10 +140,33 @@ jobs:
                   CI: "1"
               run: npx expo prebuild --platform ios --no-install
 
+            - name: Cache CocoaPods
+              id: pods_cache
+              uses: actions/cache@v4
+              with:
+                  path: |
+                      ios/Pods
+                      ~/Library/Caches/CocoaPods
+                  key: pods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
+                  restore-keys: |
+                      pods-${{ runner.os }}-
+
+            - name: Cache Xcode DerivedData
+              uses: actions/cache@v4
+              with:
+                  path: ios/build
+                  key: ios-derived-data-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
+                  restore-keys: |
+                      ios-derived-data-${{ runner.os }}-
+
             - name: Install CocoaPods
               run: |
                   cd ios
-                  pod install
+                  if [ "${{ steps.pods_cache.outputs.cache-hit }}" = "true" ]; then
+                      pod install --no-repo-update
+                  else
+                      pod install
+                  fi
 
             - name: Build unsigned iphoneos IPA
               run: |
@@ -139,14 +175,15 @@ jobs:
                   IPA_NAME="jmail-staging-${SHORT_SHA}-unsigned.ipa"
                   cd ios
                   xcodebuild \
-                    -workspace jmail.xcworkspace \
-                    -scheme jmail \
-                    -configuration Release \
-                    -sdk iphoneos \
-                    -derivedDataPath build \
-                    CODE_SIGNING_ALLOWED=NO \
-                    CODE_SIGNING_REQUIRED=NO \
-                    CODE_SIGN_IDENTITY=""
+                      -workspace jmail.xcworkspace \
+                      -scheme jmail \
+                      -configuration Release \
+                      -sdk iphoneos \
+                      -derivedDataPath build \
+                      -jobs "$(sysctl -n hw.ncpu)" \
+                      CODE_SIGNING_ALLOWED=NO \
+                      CODE_SIGNING_REQUIRED=NO \
+                      CODE_SIGNING_IDENTITY=""
                   mkdir -p ../release Payload
                   cp -R build/Build/Products/Release-iphoneos/jmail.app Payload/
                   zip -qr "../release/${IPA_NAME}" Payload
@@ -189,7 +226,7 @@ jobs:
                   SHORT_SHA="${SHA:0:7}"
                   gh release delete staging --yes --cleanup-tag || true
                   gh release create staging release/* \
-                    --target "$SHA" \
-                    --prerelease \
-                    --title "Staging build (${SHORT_SHA})" \
-                    --notes "Automated staging build for commit ${SHA}."
+                      --target "$SHA" \
+                      --prerelease \
+                      --title "Staging build (${SHORT_SHA})" \
+                      --notes "Automated staging build for commit ${SHA}."
