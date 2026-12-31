@@ -3,8 +3,9 @@
 #
 # Builds the Android release APK on version tag pushes and attaches it to a
 # Forgejo release using the annotated tag message. Official releases do not
-# ship an iOS IPA (unsigned staging IPAs are built on the GitHub Actions
-# mirror from the `staging` branch).
+# ship an iOS IPA because Apple's App Store terms violates GPLv3; users who
+# still want jmail on iOS must compile, sign, and install it at their own
+# discretion.
 
 name: Build and Attach Android Release
 

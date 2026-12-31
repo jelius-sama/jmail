@@ -40,9 +40,12 @@ and SMTP accounts with OpenPGP signing.
   prerelease tag (for real-device testing via `sidelight` on iOS). The `staging`
   tag only exists on the GitHub mirror, not on Forgejo.
 - **Release builds (Forgejo Actions):** pushing a `v*` tag builds and publishes
-  the Android `.apk` on Forgejo. Official releases do not ship an `.ipa`.
+  the Android `.apk` on Forgejo. Official releases do **not** ship an `.ipa`
+  because Apple's App Store terms violates GPLv3 (`GPL-3.0-or-later`). Users
+  who still want `jmail` on an iPhone must compile, sign, and install it
+  themselves at their own discretion.
 
-See [`BUILDING.md`](BUILDING.md) for the full `feature -> staging -> main`
+See [`docs/BUILDING.md`](docs/BUILDING.md) for the full `feature -> staging -> main`
 cycle, `sidelight` signing commands, and toolchain requirements.
 
 ## Checks
@@ -90,7 +93,7 @@ git send-email --to=personal@jelius.dev *.patch
 ```
 
 Patches are reviewed by reply, tested via the `staging` CI window, and merged
-into `main` once verified. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full
+into `main` once verified. See [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) for the full
 email patch guide.
 
 ## License
