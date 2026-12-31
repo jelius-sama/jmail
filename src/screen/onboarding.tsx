@@ -200,8 +200,8 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             </Card.Description>
                         </Card.Header>
                         <Card.Footer className="pt-3">
-                            <Button variant="secondary" className="w-full" isDisabled>
-                                Import key (coming soon)
+                            <Button variant="secondary" className="w-full">
+                                Import key
                             </Button>
                         </Card.Footer>
                     </Card>

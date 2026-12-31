@@ -155,7 +155,7 @@ export function ServerCredentialsFields({
                             <InputGroup>
                                 <InputGroup.Input
                                     variant="secondary"
-                                    placeholder="Password or app password"
+                                    placeholder="Password"
                                     value={value.password}
                                     autoCapitalize="none"
                                     autoCorrect={false}
