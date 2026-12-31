@@ -27,6 +27,11 @@ export interface ParsedPgpSignatureInfo {
     signatureArmored: string | null;
 }
 
+export interface DetectedPgpEncryption {
+    kind: "inline" | "mime";
+    armoredMessage: string;
+}
+
 export interface ParsedEmailContent {
     textBody: string | null;
     htmlBody: string | null;
@@ -226,6 +231,95 @@ function extractMultipartSignedInfo(rawMessage: string): ParsedPgpSignatureInfo 
         signedText: firstPart,
         signatureArmored,
     };
+}
+
+function decodeBase64ToAsciiUtf8(input: string): string {
+    const cleaned = input.replace(/[\r\n\s=]+/g, "");
+    const bytes: Array<number> = [];
+    let buffer = 0;
+    let bits = 0;
+
+    for (let i = 0; i < cleaned.length; i += 1) {
+        const value = BASE64_CHARS.indexOf(cleaned.charAt(i));
+
+        if (value === -1) {
+            continue;
+        }
+
+        buffer = (buffer << 6) | value;
+        bits += 6;
+
+        if (bits >= 8) {
+            bits -= 8;
+            bytes.push((buffer >> bits) & 0xff);
+        }
+    }
+
+    return bytesToUtf8(new Uint8Array(bytes));
+}
+
+function extractArmoredPgpBlock(text: string): string | null {
+    const beginMarker = "-----BEGIN PGP MESSAGE-----";
+    const endMarker = "-----END PGP MESSAGE-----";
+    const startIndex = text.indexOf(beginMarker);
+
+    if (startIndex === -1) {
+        return null;
+    }
+
+    const endIndex = text.indexOf(endMarker, startIndex);
+
+    if (endIndex === -1) {
+        return null;
+    }
+
+    return text.slice(startIndex, endIndex + endMarker.length).trim();
+}
+
+export function detectPgpEncryptedInMessage(
+    attachments: ReadonlyArray<ParsedAttachment>,
+    textBody: string | null,
+): DetectedPgpEncryption | null {
+    const hasControlPart = attachments.some(
+        (att) => att.mimeType.trim().toLowerCase() === "application/pgp-encrypted",
+    );
+
+    for (const att of attachments) {
+        const mimeType = att.mimeType.trim().toLowerCase();
+
+        if (mimeType === "application/pgp-encrypted") {
+            continue;
+        }
+
+        if (hasControlPart || mimeType === "application/octet-stream" || mimeType.includes("pgp")) {
+            const decoded = decodeBase64ToAsciiUtf8(att.contentBase64);
+            const armored = extractArmoredPgpBlock(decoded);
+
+            if (armored !== null) {
+                return {
+                    kind: hasControlPart ? "mime" : "inline",
+                    armoredMessage: armored,
+                };
+            }
+        }
+    }
+
+    if (textBody !== null) {
+        const armored = extractArmoredPgpBlock(textBody);
+
+        if (armored !== null) {
+            return {
+                kind: "inline",
+                armoredMessage: armored,
+            };
+        }
+    }
+
+    return null;
+}
+
+export function isPgpControlAttachment(attachment: ParsedAttachment): boolean {
+    return attachment.mimeType.trim().toLowerCase() === "application/pgp-encrypted";
 }
 
 function formatDeliveryStatus(rawText: string): string {

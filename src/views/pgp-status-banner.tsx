@@ -14,6 +14,7 @@ import type { StoredWkdKey } from "@/src/state";
 
 export interface PgpStatusBannerProps {
     isSigned: boolean;
+    isEncrypted: boolean;
     isChecking: boolean;
     verification: PgpVerificationResult | null;
     discoveredWkdKey: StoredWkdKey | null;
@@ -22,6 +23,7 @@ export interface PgpStatusBannerProps {
 
 export function PgpStatusBanner({
     isSigned,
+    isEncrypted,
     isChecking,
     verification,
     discoveredWkdKey,
@@ -34,6 +36,23 @@ export function PgpStatusBanner({
         "accent",
         "muted",
     ]);
+
+    if (isEncrypted && verification === null && !isChecking) {
+        return (
+            <View className="mx-4 mt-2 gap-1 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5">
+                <View className="flex-row items-center gap-2">
+                    <Ionicons name="lock-closed" size={16} color={accent} />
+                    <Text className="flex-1 text-xs font-semibold text-foreground">
+                        OpenPGP encrypted message (PGP/MIME)
+                    </Text>
+                </View>
+                <Text className="text-xs text-muted">
+                    This message is encrypted. On-device decryption and inner signature verification
+                    require WebCrypto (crypto.subtle), which Hermes does not include yet.
+                </Text>
+            </View>
+        );
+    }
 
     if (isChecking) {
         return (

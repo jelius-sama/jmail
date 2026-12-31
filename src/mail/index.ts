@@ -27,8 +27,17 @@ export {
     parseHeaderDate,
 } from "./mime-headers";
 export type { ParsedAddress } from "./mime-headers";
-export { parseFullEmailMessage } from "./mime-parser";
-export type { ParsedAttachment, ParsedEmailContent, ParsedPgpSignatureInfo } from "./mime-parser";
+export {
+    detectPgpEncryptedInMessage,
+    isPgpControlAttachment,
+    parseFullEmailMessage,
+} from "./mime-parser";
+export type {
+    DetectedPgpEncryption,
+    ParsedAttachment,
+    ParsedEmailContent,
+    ParsedPgpSignatureInfo,
+} from "./mime-parser";
 export {
     decodeBase64ToUint8Array,
     encodeBytesToBase64,

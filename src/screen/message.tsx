@@ -14,7 +14,11 @@ import type { ScrollViewInstance } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { findThreadMessagesForId } from "@/src/mail";
+import {
+    detectPgpEncryptedInMessage,
+    findThreadMessagesForId,
+    isPgpControlAttachment,
+} from "@/src/mail";
 import type { PgpVerificationResult } from "@/src/mail";
 import {
     accountsAtom,
@@ -1014,6 +1018,14 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                     const isAutoCheckingPgp =
                         body !== null && body.pgpSigned !== null && pgpVerification === null;
                     const isCheckingPgp = manualWkdIds.has(entry.id) || isAutoCheckingPgp;
+                    const pgpEncrypted =
+                        body !== null
+                            ? detectPgpEncryptedInMessage(body.attachments, body.textBody)
+                            : null;
+                    const visibleAttachments =
+                        body !== null
+                            ? body.attachments.filter((att) => !isPgpControlAttachment(att))
+                            : [];
                     const hasBothFormats =
                         body !== null && body.htmlBody !== null && body.textBody !== null;
                     const senderLabel =
@@ -1229,6 +1241,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                         {body !== null ? (
                                             <PgpStatusBanner
                                                 isSigned={body.pgpSigned !== null}
+                                                isEncrypted={pgpEncrypted !== null}
                                                 isChecking={isCheckingPgp}
                                                 verification={pgpVerification}
                                                 discoveredWkdKey={discoveredWkdKey}
@@ -1345,6 +1358,24 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                         body={body.textBody}
                                                         colorize={colorizePlain}
                                                     />
+                                                ) : pgpEncrypted !== null ? (
+                                                    <View className="mx-4 my-4 items-center gap-2 rounded-2xl border border-border bg-surface px-5 py-6">
+                                                        <Ionicons
+                                                            name="lock-closed-outline"
+                                                            size={26}
+                                                            color={accent}
+                                                        />
+                                                        <Text className="text-center text-sm font-semibold text-foreground">
+                                                            Encrypted content
+                                                        </Text>
+                                                        <Text className="text-center text-xs text-muted">
+                                                            The body, attachments, and any signature
+                                                            are inside the OpenPGP ciphertext below.
+                                                            Decryption requires WebCrypto
+                                                            (crypto.subtle), which Hermes does not
+                                                            support yet.
+                                                        </Text>
+                                                    </View>
                                                 ) : (
                                                     <Text className="px-4 py-6 text-sm text-muted">
                                                         This message has no displayable body.
@@ -1381,7 +1412,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                     </Card>
                                                 ) : null}
 
-                                                <AttachmentList attachments={body.attachments} />
+                                                <AttachmentList attachments={visibleAttachments} />
                                             </View>
                                         ) : null}
                                     </Animated.View>
