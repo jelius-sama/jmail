@@ -3,7 +3,35 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-import type { MailSecurity } from "@/src/views";
+export type MailSecurity = "ssl-tls" | "starttls" | "none";
+
+export function inferMailSecurity(protocol: "IMAP" | "SMTP", port: number): MailSecurity {
+    if (protocol === "IMAP") {
+        if (port === 143) {
+            return "starttls";
+        }
+
+        return "ssl-tls";
+    }
+
+    if (port === 587 || port === 25) {
+        return "starttls";
+    }
+
+    return "ssl-tls";
+}
+
+export function formatMailSecurity(security: MailSecurity): string {
+    if (security === "ssl-tls") {
+        return "SSL/TLS";
+    }
+
+    if (security === "starttls") {
+        return "STARTTLS";
+    }
+
+    return "None";
+}
 
 export interface MailServerEndpoint {
     host: string;

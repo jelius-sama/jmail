@@ -19,13 +19,9 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { View } from "react-native";
 
-import { SecuritySelector } from "./security-selector";
-import type { MailSecurity } from "./security-selector";
-
 export interface ServerFormState {
     host: string;
     port: string;
-    security: MailSecurity;
     username: string;
     password: string;
 }
@@ -48,6 +44,7 @@ export interface ServerCredentialsFieldsProps {
     title: string;
     hostPlaceholder: string;
     portPlaceholder: string;
+    securityHint: string | null;
     value: ServerFormState;
     errors: ServerFieldErrors | null;
     onChange: (nextValue: ServerFormState) => void;
@@ -58,6 +55,7 @@ export function ServerCredentialsFields({
     title,
     hostPlaceholder,
     portPlaceholder,
+    securityHint,
     value,
     errors,
     onChange,
@@ -87,47 +85,42 @@ export function ServerCredentialsFields({
                 <Card.Title>{title}</Card.Title>
             </Card.Header>
             <Card.Body className="gap-4 pt-3">
-                <View className="flex-row gap-3">
-                    <TextField className="flex-1" isInvalid={hostError !== null}>
-                        <Label>Server</Label>
-                        <Input
-                            variant="secondary"
-                            placeholder={hostPlaceholder}
-                            value={value.host}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="url"
-                            textContentType="URL"
-                            onChangeText={(text) => {
-                                updateField("host", text);
-                            }}
-                        />
-                        {hostError !== null ? <FieldError>{hostError}</FieldError> : null}
-                    </TextField>
+                <View className="gap-1.5">
+                    <View className="flex-row gap-3">
+                        <TextField className="flex-1" isInvalid={hostError !== null}>
+                            <Label>Server</Label>
+                            <Input
+                                variant="secondary"
+                                placeholder={hostPlaceholder}
+                                value={value.host}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                keyboardType="url"
+                                textContentType="URL"
+                                onChangeText={(text) => {
+                                    updateField("host", text);
+                                }}
+                            />
+                            {hostError !== null ? <FieldError>{hostError}</FieldError> : null}
+                        </TextField>
 
-                    <TextField className="w-24" isInvalid={portError !== null}>
-                        <Label>Port</Label>
-                        <Input
-                            variant="secondary"
-                            placeholder={portPlaceholder}
-                            value={value.port}
-                            keyboardType="number-pad"
-                            maxLength={5}
-                            onChangeText={(text) => {
-                                updateField("port", text);
-                            }}
-                        />
-                        {portError !== null ? <FieldError>{portError}</FieldError> : null}
-                    </TextField>
+                        <TextField className="w-24" isInvalid={portError !== null}>
+                            <Label>Port</Label>
+                            <Input
+                                variant="secondary"
+                                placeholder={portPlaceholder}
+                                value={value.port}
+                                keyboardType="number-pad"
+                                maxLength={5}
+                                onChangeText={(text) => {
+                                    updateField("port", text);
+                                }}
+                            />
+                            {portError !== null ? <FieldError>{portError}</FieldError> : null}
+                        </TextField>
+                    </View>
+                    {securityHint !== null ? <Description>{securityHint}</Description> : null}
                 </View>
-
-                <SecuritySelector
-                    label="Security"
-                    value={value.security}
-                    onChange={(security) => {
-                        updateField("security", security);
-                    }}
-                />
 
                 {credentialsToggle !== null ? (
                     <>

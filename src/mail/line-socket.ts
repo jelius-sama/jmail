@@ -4,7 +4,8 @@
  */
 
 import TcpSocket from "react-native-tcp-socket";
-import type { MailSecurity } from "@/src/views";
+
+import type { MailSecurity } from "./transport";
 
 type RawSocket = TcpSocket.Socket;
 
