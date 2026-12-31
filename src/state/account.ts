@@ -47,6 +47,7 @@ export interface OnboardingFormValues {
     imap: ServerFormState;
     smtp: ServerFormState;
     useSameCredentials: boolean;
+    pgpPrivateKeyArmored: string | null;
 }
 
 export interface OnboardingValidationErrors {
@@ -180,6 +181,10 @@ function smtpPasswordKey(accountId: string): string {
     return `jmail.account.${accountId}.smtp.password`;
 }
 
+function pgpPrivateKeyStorageKey(accountId: string): string {
+    return `jmail.account.${accountId}.pgp.privateKey`;
+}
+
 function mapAccountRow(row: RawAccountRow): StoredAccount {
     return {
         id: row.id,
@@ -294,6 +299,10 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         await setItemAsync(smtpPasswordKey(id), values.smtp.password);
     }
 
+    if (values.pgpPrivateKeyArmored !== null) {
+        await setItemAsync(pgpPrivateKeyStorageKey(id), values.pgpPrivateKeyArmored);
+    }
+
     const db = getAccountsDatabase();
     db.runSync(
         INSERT_ACCOUNT_SQL,
@@ -326,6 +335,7 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
             imapSecurity: values.imap.security,
             smtpSecurity: values.smtp.security,
             separateSmtpCredentials: !values.useSameCredentials,
+            hasPgpPrivateKey: values.pgpPrivateKeyArmored !== null,
         }),
     );
 
@@ -374,11 +384,16 @@ export async function getAccountCredentials(
     return { imapPassword, smtpPassword };
 }
 
+export async function getAccountPgpPrivateKey(accountId: string): Promise<string | null> {
+    return getItemAsync(pgpPrivateKeyStorageKey(accountId));
+}
+
 export async function deleteAccount(accountId: string): Promise<void> {
     const db = getAccountsDatabase();
     db.runSync(DELETE_ACCOUNT_SQL, accountId);
     await deleteItemAsync(imapPasswordKey(accountId));
     await deleteItemAsync(smtpPasswordKey(accountId));
+    await deleteItemAsync(pgpPrivateKeyStorageKey(accountId));
     logInfo("accounts", "Deleted mail account", JSON.stringify({ accountId }));
 }
 

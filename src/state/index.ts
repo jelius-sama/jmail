@@ -7,6 +7,7 @@ export {
     accountsAtom,
     deleteAccount,
     getAccountCredentials,
+    getAccountPgpPrivateKey,
     hasAccountAtom,
     hasValidationErrors,
     listAccounts,
