@@ -4,24 +4,57 @@
  */
 
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, Card, Description, Input, Label, TextField, useToast } from "heroui-native";
+import { getDocumentAsync } from "expo-document-picker";
+import { File } from "expo-file-system";
+import {
+    Button,
+    Card,
+    Description,
+    FieldError,
+    Input,
+    Label,
+    TextField,
+    useToast,
+} from "heroui-native";
+import { useSetAtom } from "jotai";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { logInfo } from "@/src/utils";
+import {
+    createTcpImapTransport,
+    createTcpSmtpTransport,
+    formatMailSecurity,
+    inferMailSecurity,
+} from "@/src/mail";
+import {
+    accountsAtom,
+    hasValidationErrors,
+    saveAccount,
+    validateOnboardingForm,
+} from "@/src/state";
+import type { OnboardingValidationErrors } from "@/src/state";
+import { logError, logInfo } from "@/src/utils";
 import { ServerCredentialsFields } from "@/src/views";
-import type { MailSecurity, ServerFormState } from "@/src/views";
+import type { ServerFormState } from "@/src/views";
 
 import type { RootStackParamList } from "./types";
 
 type OnboardingScreenProps = NativeStackScreenProps<RootStackParamList, "onboarding">;
 
+interface ImportedPgpKey {
+    fileName: string;
+    armoredKey: string;
+    byteLength: number;
+}
+
+const PGP_PRIVATE_KEY_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----";
+const PGP_PRIVATE_KEY_END = "-----END PGP PRIVATE KEY BLOCK-----";
+
 const INITIAL_IMAP_STATE: ServerFormState = {
     host: "",
     port: "993",
-    security: "ssl-tls",
     username: "",
     password: "",
 };
@@ -29,34 +62,30 @@ const INITIAL_IMAP_STATE: ServerFormState = {
 const INITIAL_SMTP_STATE: ServerFormState = {
     host: "",
     port: "465",
-    security: "ssl-tls",
     username: "",
     password: "",
 };
 
-function getDefaultImapPort(security: MailSecurity): string {
-    if (security === "ssl-tls") {
-        return "993";
+function getSecurityHint(protocol: "IMAP" | "SMTP", portText: string): string | null {
+    const trimmed = portText.trim();
+
+    if (!/^\d+$/.test(trimmed)) {
+        return null;
     }
 
-    return "143";
-}
+    const port = Number.parseInt(trimmed, 10);
 
-function getDefaultSmtpPort(security: MailSecurity): string {
-    if (security === "ssl-tls") {
-        return "465";
+    if (port < 1 || port > 65535) {
+        return null;
     }
 
-    if (security === "starttls") {
-        return "587";
-    }
-
-    return "25";
+    return `Inferred security: ${formatMailSecurity(inferMailSecurity(protocol, port))}`;
 }
 
 export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
+    const setAccounts = useSetAtom(accountsAtom);
 
     const canGoBack = navigation.canGoBack();
 
@@ -65,30 +94,190 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
     const [imap, setImap] = useState<ServerFormState>(INITIAL_IMAP_STATE);
     const [smtp, setSmtp] = useState<ServerFormState>(INITIAL_SMTP_STATE);
     const [useSameCredentials, setUseSameCredentials] = useState<boolean>(true);
+    const [importedKey, setImportedKey] = useState<ImportedPgpKey | null>(null);
+    const [validationErrors, setValidationErrors] = useState<OnboardingValidationErrors | null>(
+        null,
+    );
+    const [isSaving, setIsSaving] = useState<boolean>(false);
 
-    function handleAddAccountPress(): void {
-        logInfo(
-            "onboarding",
-            "Add account pressed in UI preview",
-            JSON.stringify({
-                hasEmail: email.trim().length > 0,
-                hasLabel: accountLabel.trim().length > 0,
-                imapSecurity: imap.security,
-                smtpSecurity: smtp.security,
-                separateSmtpCredentials: !useSameCredentials,
-            }),
-        );
+    async function handleImportKeyPress(): Promise<void> {
+        try {
+            const result = await getDocumentAsync({
+                type: "*/*",
+                copyToCacheDirectory: true,
+                multiple: false,
+            });
 
-        toast.show({
-            variant: "accent",
-            label: "UI preview only",
-            description: "Account verification and key import will be wired in the next PR.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
-        });
+            if (result.canceled || result.assets.length === 0) {
+                return;
+            }
+
+            const asset = result.assets[0];
+            const content = await new File(asset.uri).text();
+            const trimmed = content.trim();
+
+            if (
+                !trimmed.includes(PGP_PRIVATE_KEY_BEGIN) ||
+                !trimmed.includes(PGP_PRIVATE_KEY_END)
+            ) {
+                toast.show({
+                    variant: "danger",
+                    label: "Invalid OpenPGP key",
+                    description: "Select an ASCII-armored OpenPGP private key file (.asc, .pgp).",
+                    actionLabel: "Close",
+                    onActionPress: ({ hide }) => {
+                        hide();
+                    },
+                });
+                return;
+            }
+
+            const byteLength =
+                asset.size !== undefined ? asset.size : new TextEncoder().encode(trimmed).length;
+            setImportedKey({
+                fileName: asset.name,
+                armoredKey: trimmed,
+                byteLength,
+            });
+            logInfo(
+                "onboarding",
+                "Imported armored OpenPGP private key",
+                JSON.stringify({ byteLength }),
+            );
+
+            toast.show({
+                variant: "success",
+                label: "Key imported",
+                description: `${asset.name} (${String(byteLength)} bytes)`,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } catch (error: unknown) {
+            const details = error instanceof Error ? error.message : String(error);
+            logError("onboarding", "Failed to import OpenPGP key", details);
+            toast.show({
+                variant: "danger",
+                label: "Could not import key",
+                description: details,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        }
     }
+
+    async function handleAddAccountPress(): Promise<void> {
+        const formValues = {
+            email,
+            label: accountLabel,
+            imap,
+            smtp,
+            useSameCredentials,
+            pgpPrivateKeyArmored: importedKey !== null ? importedKey.armoredKey : null,
+        };
+        const errors = validateOnboardingForm(formValues);
+        setValidationErrors(errors);
+
+        if (hasValidationErrors(errors)) {
+            toast.show({
+                variant: "danger",
+                label: "Check account details",
+                description: "Fix the highlighted fields before adding your account.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+            return;
+        }
+
+        const imapPort = Number.parseInt(imap.port.trim(), 10);
+        const smtpPort = Number.parseInt(smtp.port.trim(), 10);
+        const imapSecurity = inferMailSecurity("IMAP", imapPort);
+        const smtpSecurity = inferMailSecurity("SMTP", smtpPort);
+
+        setIsSaving(true);
+        let stage: "IMAP" | "SMTP" | "SAVE" = "IMAP";
+
+        try {
+            const imapUsername = imap.username.trim();
+            const smtpUsername = useSameCredentials ? imapUsername : smtp.username.trim();
+            const smtpPassword = useSameCredentials ? imap.password : smtp.password;
+
+            const imapTransport = createTcpImapTransport();
+            await imapTransport.verifyConnection({
+                host: imap.host.trim(),
+                port: imapPort,
+                security: imapSecurity,
+                username: imapUsername,
+                password: imap.password,
+            });
+
+            stage = "SMTP";
+            const smtpTransport = createTcpSmtpTransport();
+            await smtpTransport.verifyConnection({
+                host: smtp.host.trim(),
+                port: smtpPort,
+                security: smtpSecurity,
+                username: smtpUsername,
+                password: smtpPassword,
+            });
+
+            stage = "SAVE";
+            const savedAccount = await saveAccount(formValues);
+            setAccounts((previous) => [...previous, savedAccount]);
+
+            toast.show({
+                variant: "success",
+                label: "Account added",
+                description: "Verified IMAP and SMTP credentials and saved your account.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+
+            if (canGoBack) {
+                navigation.reset({
+                    index: 0,
+                    routes: [{ name: "home" }],
+                });
+            }
+        } catch (error: unknown) {
+            const rawDetails = error instanceof Error ? error.message : String(error);
+            const description = stage === "SAVE" ? rawDetails : `${stage}: ${rawDetails}`;
+            logError(
+                "onboarding",
+                `Failed during ${stage} step`,
+                JSON.stringify({
+                    stage,
+                    host: stage === "IMAP" ? imap.host.trim() : smtp.host.trim(),
+                    port: stage === "IMAP" ? imapPort : smtpPort,
+                    security: stage === "IMAP" ? imapSecurity : smtpSecurity,
+                    error: rawDetails,
+                }),
+            );
+
+            toast.show({
+                variant: "danger",
+                label: "Could not add account",
+                description,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } finally {
+            setIsSaving(false);
+        }
+    }
+
+    const emailError = validationErrors !== null ? validationErrors.email : null;
+    const imapErrors = validationErrors !== null ? validationErrors.imap : null;
+    const smtpErrors = validationErrors !== null ? validationErrors.smtp : null;
 
     return (
         <View
@@ -134,7 +323,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             <Card.Title>Account</Card.Title>
                         </Card.Header>
                         <Card.Body className="gap-4 pt-3">
-                            <TextField>
+                            <TextField isInvalid={emailError !== null}>
                                 <Label>Email address</Label>
                                 <Input
                                     variant="secondary"
@@ -148,6 +337,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                                         setEmail(text);
                                     }}
                                 />
+                                {emailError !== null ? <FieldError>{emailError}</FieldError> : null}
                             </TextField>
 
                             <TextField>
@@ -171,8 +361,10 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     <ServerCredentialsFields
                         title="Incoming mail (IMAP)"
                         hostPlaceholder="imap.example.com"
-                        portPlaceholder={getDefaultImapPort(imap.security)}
+                        portPlaceholder="993"
+                        securityHint={getSecurityHint("IMAP", imap.port)}
                         value={imap}
+                        errors={imapErrors}
                         onChange={setImap}
                         credentialsToggle={null}
                     />
@@ -180,8 +372,10 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     <ServerCredentialsFields
                         title="Outgoing mail (SMTP)"
                         hostPlaceholder="smtp.example.com"
-                        portPlaceholder={getDefaultSmtpPort(smtp.security)}
+                        portPlaceholder="465"
+                        securityHint={getSecurityHint("SMTP", smtp.port)}
                         value={smtp}
+                        errors={smtpErrors}
                         onChange={setSmtp}
                         credentialsToggle={{
                             label: "Use same credentials as IMAP",
@@ -195,14 +389,32 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                         <Card.Header>
                             <Card.Title>OpenPGP signing key</Card.Title>
                             <Card.Description>
-                                Import your key to sign outgoing mail. You can also configure keys
-                                and Web Key Directory lookups later in Settings.
+                                {importedKey !== null
+                                    ? `Imported ${importedKey.fileName} (${String(importedKey.byteLength)} bytes).`
+                                    : "Import your armored private key (.asc, .pgp) to sign outgoing mail. You can also configure keys later in Settings."}
                             </Card.Description>
                         </Card.Header>
-                        <Card.Footer className="pt-3">
-                            <Button variant="secondary" className="w-full">
-                                Import key
+                        <Card.Footer className="gap-2 pt-3">
+                            <Button
+                                variant="secondary"
+                                className="w-full"
+                                onPress={() => {
+                                    void handleImportKeyPress();
+                                }}
+                            >
+                                {importedKey !== null ? "Replace key" : "Import key"}
                             </Button>
+                            {importedKey !== null ? (
+                                <Button
+                                    variant="ghost"
+                                    className="w-full"
+                                    onPress={() => {
+                                        setImportedKey(null);
+                                    }}
+                                >
+                                    Remove key
+                                </Button>
+                            ) : null}
                         </Card.Footer>
                     </Card>
                 </ScrollView>
@@ -211,11 +423,12 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     <Button
                         size="lg"
                         className="w-full"
+                        isDisabled={isSaving}
                         onPress={() => {
-                            handleAddAccountPress();
+                            void handleAddAccountPress();
                         }}
                     >
-                        Add account
+                        {isSaving ? "Verifying..." : "Add account"}
                     </Button>
                 </View>
             </KeyboardAvoidingView>

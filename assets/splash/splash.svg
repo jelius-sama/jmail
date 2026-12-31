@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <linearGradient id="faded-mauve" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4c3d64" />
+      <stop offset="100%" stop-color="#3f3354" />
+    </linearGradient>
+
+    
+    <linearGradient id="mauve" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#cba6f7" />
+      <stop offset="100%" stop-color="#b48ef0" />
+    </linearGradient>
+
+    
+    <clipPath id="envelope-clip">
+      <rect x="0" y="0" width="320" height="240" rx="42" />
+    </clipPath>
+  </defs>
+
+  <g transform="translate(96, 136)" clip-path="url(#envelope-clip)">
+    
+    <rect x="0" y="0" width="320" height="240" fill="url(#mauve)" />
+
+    
+    <path d="M 0 0 H 320 V 68 L 176 162 Q 160 172 144 162 L 0 68 Z" fill="url(#faded-mauve)" />
+
+    
+    <path d="M -16 57.56 L 144 162 Q 160 172 176 162 L 336 57.56" fill="none" stroke="#1e1e2e" stroke-width="16" stroke-linejoin="round" />
+  </g>
+</svg>

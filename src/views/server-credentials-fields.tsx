@@ -8,6 +8,7 @@ import {
     Card,
     ControlField,
     Description,
+    FieldError,
     Input,
     InputGroup,
     Label,
@@ -18,15 +19,18 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { View } from "react-native";
 
-import { SecuritySelector } from "./security-selector";
-import type { MailSecurity } from "./security-selector";
-
 export interface ServerFormState {
     host: string;
     port: string;
-    security: MailSecurity;
     username: string;
     password: string;
+}
+
+export interface ServerFieldErrors {
+    host: string | null;
+    port: string | null;
+    username: string | null;
+    password: string | null;
 }
 
 export interface ServerCredentialsToggle {
@@ -40,7 +44,9 @@ export interface ServerCredentialsFieldsProps {
     title: string;
     hostPlaceholder: string;
     portPlaceholder: string;
+    securityHint: string | null;
     value: ServerFormState;
+    errors: ServerFieldErrors | null;
     onChange: (nextValue: ServerFormState) => void;
     credentialsToggle: ServerCredentialsToggle | null;
 }
@@ -49,13 +55,19 @@ export function ServerCredentialsFields({
     title,
     hostPlaceholder,
     portPlaceholder,
+    securityHint,
     value,
+    errors,
     onChange,
     credentialsToggle,
 }: ServerCredentialsFieldsProps): ReactElement {
     const [isPasswordVisible, setIsPasswordVisible] = useState<boolean>(false);
 
     const shouldShowCredentials = credentialsToggle === null || !credentialsToggle.isSelected;
+    const hostError = errors !== null ? errors.host : null;
+    const portError = errors !== null ? errors.port : null;
+    const usernameError = errors !== null ? errors.username : null;
+    const passwordError = errors !== null ? errors.password : null;
 
     function updateField<K extends keyof ServerFormState>(
         key: K,
@@ -73,45 +85,42 @@ export function ServerCredentialsFields({
                 <Card.Title>{title}</Card.Title>
             </Card.Header>
             <Card.Body className="gap-4 pt-3">
-                <View className="flex-row gap-3">
-                    <TextField className="flex-1">
-                        <Label>Server</Label>
-                        <Input
-                            variant="secondary"
-                            placeholder={hostPlaceholder}
-                            value={value.host}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="url"
-                            textContentType="URL"
-                            onChangeText={(text) => {
-                                updateField("host", text);
-                            }}
-                        />
-                    </TextField>
+                <View className="gap-1.5">
+                    <View className="flex-row gap-3">
+                        <TextField className="flex-1" isInvalid={hostError !== null}>
+                            <Label>Server</Label>
+                            <Input
+                                variant="secondary"
+                                placeholder={hostPlaceholder}
+                                value={value.host}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                keyboardType="url"
+                                textContentType="URL"
+                                onChangeText={(text) => {
+                                    updateField("host", text);
+                                }}
+                            />
+                            {hostError !== null ? <FieldError>{hostError}</FieldError> : null}
+                        </TextField>
 
-                    <TextField className="w-24">
-                        <Label>Port</Label>
-                        <Input
-                            variant="secondary"
-                            placeholder={portPlaceholder}
-                            value={value.port}
-                            keyboardType="number-pad"
-                            maxLength={5}
-                            onChangeText={(text) => {
-                                updateField("port", text);
-                            }}
-                        />
-                    </TextField>
+                        <TextField className="w-24" isInvalid={portError !== null}>
+                            <Label>Port</Label>
+                            <Input
+                                variant="secondary"
+                                placeholder={portPlaceholder}
+                                value={value.port}
+                                keyboardType="number-pad"
+                                maxLength={5}
+                                onChangeText={(text) => {
+                                    updateField("port", text);
+                                }}
+                            />
+                            {portError !== null ? <FieldError>{portError}</FieldError> : null}
+                        </TextField>
+                    </View>
+                    {securityHint !== null ? <Description>{securityHint}</Description> : null}
                 </View>
-
-                <SecuritySelector
-                    label="Security"
-                    value={value.security}
-                    onChange={(security) => {
-                        updateField("security", security);
-                    }}
-                />
 
                 {credentialsToggle !== null ? (
                     <>
@@ -134,7 +143,7 @@ export function ServerCredentialsFields({
 
                 {shouldShowCredentials ? (
                     <View className="gap-4">
-                        <TextField>
+                        <TextField isInvalid={usernameError !== null}>
                             <Label>Username</Label>
                             <Input
                                 variant="secondary"
@@ -148,9 +157,12 @@ export function ServerCredentialsFields({
                                     updateField("username", text);
                                 }}
                             />
+                            {usernameError !== null ? (
+                                <FieldError>{usernameError}</FieldError>
+                            ) : null}
                         </TextField>
 
-                        <TextField>
+                        <TextField isInvalid={passwordError !== null}>
                             <Label>Password</Label>
                             <InputGroup>
                                 <InputGroup.Input
@@ -177,6 +189,9 @@ export function ServerCredentialsFields({
                                     </Button>
                                 </InputGroup.Suffix>
                             </InputGroup>
+                            {passwordError !== null ? (
+                                <FieldError>{passwordError}</FieldError>
+                            ) : null}
                         </TextField>
                     </View>
                 ) : null}
