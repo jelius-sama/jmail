@@ -137,6 +137,7 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
 
             const previousSocket = activeSocket;
             previousSocket.removeAllListeners("data");
+            previousSocket.removeAllListeners("error");
             previousSocket.removeAllListeners("close");
             receiveBuffer = "";
             queuedLines.length = 0;
