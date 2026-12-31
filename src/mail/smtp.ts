@@ -93,6 +93,7 @@ export function createTcpSmtpTransport(): SmtpTransport {
 
                 if (endpoint.security === "starttls") {
                     logInfo("smtp", "Sending STARTTLS", null);
+                    socket.prepareForStartTls();
                     socket.sendLine("STARTTLS");
                     const startTlsReply = await readSmtpReply(socket, "STARTTLS");
                     assertSmtpCode(startTlsReply, 220, "STARTTLS");

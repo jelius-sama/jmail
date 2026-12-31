@@ -241,7 +241,10 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             });
 
             if (canGoBack) {
-                navigation.goBack();
+                navigation.reset({
+                    index: 0,
+                    routes: [{ name: "home" }],
+                });
             }
         } catch (error: unknown) {
             const rawDetails = error instanceof Error ? error.message : String(error);

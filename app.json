@@ -1,10 +1,10 @@
 {
     "expo": {
-        "name": "jmail",
+        "name": "Jmail",
         "slug": "jmail",
         "version": "1.0.0",
         "orientation": "portrait",
-        "icon": "./assets/icon.png",
+        "icon": "./assets/branding/logo.png",
         "userInterfaceStyle": "automatic",
         "ios": {
             "supportsTablet": true,
@@ -13,16 +13,30 @@
         "android": {
             "package": "dev.jelius.jmail",
             "adaptiveIcon": {
-                "backgroundColor": "#E6F4FE",
-                "foregroundImage": "./assets/android-icon-foreground.png",
-                "backgroundImage": "./assets/android-icon-background.png",
-                "monochromeImage": "./assets/android-icon-monochrome.png"
+                "backgroundColor": "#181825",
+                "foregroundImage": "./assets/splash/splash.png"
             },
             "predictiveBackGestureEnabled": false
         },
         "web": {
-            "favicon": "./assets/favicon.png"
+            "favicon": "./assets/branding/logo.png"
         },
-        "plugins": ["expo-sqlite", "expo-secure-store"]
+        "plugins": [
+            "expo-sqlite",
+            "expo-secure-store",
+            [
+                "expo-splash-screen",
+                {
+                    "image": "./assets/splash/splash.png",
+                    "imageWidth": 200,
+                    "resizeMode": "contain",
+                    "backgroundColor": "#eff1f5",
+                    "dark": {
+                        "image": "./assets/splash/splash.png",
+                        "backgroundColor": "#181825"
+                    }
+                }
+            ]
+        ]
     }
 }
