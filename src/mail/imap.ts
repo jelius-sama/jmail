@@ -15,6 +15,7 @@ import {
     parseHeaderDate,
 } from "./mime-headers";
 import type {
+    ImapFlagPatch,
     ImapFolderSearchResult,
     ImapFolderSyncResult,
     ImapFolderSyncState,
@@ -409,8 +410,9 @@ function shouldSyncHeadersForMailbox(mailbox: ImapMailbox): boolean {
 
 async function openAuthenticatedImapSocket(
     endpoint: MailServerEndpoint,
+    timeoutMs: number | null,
 ): Promise<{ socket: LineSocket; nextTag: () => string }> {
-    const socket = await openLineSocket(endpoint.host, endpoint.port, endpoint.security, null);
+    const socket = await openLineSocket(endpoint.host, endpoint.port, endpoint.security, timeoutMs);
     let tagCounter = 1;
 
     function nextTag(): string {
@@ -492,7 +494,7 @@ function hasNonAscii(value: string): boolean {
 export function createTcpImapTransport(): ImapTransport {
     return {
         async verifyConnection(endpoint: MailServerEndpoint): Promise<void> {
-            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
 
             try {
                 const logoutTag = nextTag();
@@ -507,7 +509,7 @@ export function createTcpImapTransport(): ImapTransport {
             folderStates: ReadonlyArray<ImapFolderSyncState>,
             options: ImapSyncOptions,
         ): Promise<ImapSyncAccountResult> {
-            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
             const stateByPath = new Map<string, ImapFolderSyncState>();
 
             for (const state of folderStates) {
@@ -747,7 +749,7 @@ export function createTcpImapTransport(): ImapTransport {
             beforeUid: number | null,
             limit: number,
         ): Promise<ImapOlderMessagesResult> {
-            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
 
             try {
                 const selectTag = nextTag();
@@ -849,7 +851,7 @@ export function createTcpImapTransport(): ImapTransport {
             cachedUids: ReadonlySet<number>,
             limit: number,
         ): Promise<ImapFolderSearchResult> {
-            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
 
             try {
                 const selectTag = nextTag();
@@ -919,6 +921,268 @@ export function createTcpImapTransport(): ImapTransport {
                 socket.sendLine(`${logoutTag} LOGOUT`);
 
                 return { matchingUids, fetchedMessages };
+            } finally {
+                socket.close();
+            }
+        },
+
+        async fetchMessageRaw(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            uid: number,
+        ): Promise<string> {
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, 30000);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${folderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+
+                const fetchTag = nextTag();
+                socket.sendLine(`${fetchTag} UID FETCH ${String(uid)} (BODY.PEEK[])`);
+                const fetchRes = await readFetchResponses(
+                    socket,
+                    fetchTag,
+                    `UID FETCH body ${folderPath}`,
+                );
+                assertImapOk(fetchRes.status, `UID FETCH body ${folderPath}`);
+
+                const matching = fetchRes.items.find((item) => item.headersRaw !== null);
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
+
+                if (matching === undefined || matching.headersRaw === null) {
+                    throw new Error("Server returned an empty message body.");
+                }
+
+                return matching.headersRaw;
+            } finally {
+                socket.close();
+            }
+        },
+
+        async setMessageFlags(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            uid: number,
+            patch: ImapFlagPatch,
+        ): Promise<void> {
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${folderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+
+                const toAdd: Array<string> = [];
+                const toRemove: Array<string> = [];
+
+                if (patch.seen === true) {
+                    toAdd.push("\\Seen");
+                } else if (patch.seen === false) {
+                    toRemove.push("\\Seen");
+                }
+
+                if (patch.flagged === true) {
+                    toAdd.push("\\Flagged");
+                } else if (patch.flagged === false) {
+                    toRemove.push("\\Flagged");
+                }
+
+                if (toAdd.length > 0) {
+                    const addTag = nextTag();
+                    socket.sendLine(
+                        `${addTag} UID STORE ${String(uid)} +FLAGS.SILENT (${toAdd.join(" ")})`,
+                    );
+                    const addRes = await readTaggedResponse(socket, addTag, "UID STORE +FLAGS");
+                    assertImapOk(addRes.status, "UID STORE +FLAGS");
+                }
+
+                if (toRemove.length > 0) {
+                    const removeTag = nextTag();
+                    socket.sendLine(
+                        `${removeTag} UID STORE ${String(uid)} -FLAGS.SILENT (${toRemove.join(" ")})`,
+                    );
+                    const removeRes = await readTaggedResponse(
+                        socket,
+                        removeTag,
+                        "UID STORE -FLAGS",
+                    );
+                    assertImapOk(removeRes.status, "UID STORE -FLAGS");
+                }
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
+            } finally {
+                socket.close();
+            }
+        },
+
+        async moveMessage(
+            endpoint: MailServerEndpoint,
+            fromFolderPath: string,
+            uid: number,
+            targetFolderPath: string,
+        ): Promise<void> {
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(fromFolderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${fromFolderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${fromFolderPath}`);
+
+                const moveTag = nextTag();
+                socket.sendLine(
+                    `${moveTag} UID MOVE ${String(uid)} ${quoteImapString(targetFolderPath)}`,
+                );
+                const moveRes = await readTaggedResponse(socket, moveTag, "UID MOVE");
+
+                if (!moveRes.status.startsWith("OK")) {
+                    // Fallback for servers without RFC 6851 MOVE support.
+                    const copyTag = nextTag();
+                    socket.sendLine(
+                        `${copyTag} UID COPY ${String(uid)} ${quoteImapString(targetFolderPath)}`,
+                    );
+                    const copyRes = await readTaggedResponse(socket, copyTag, "UID COPY");
+                    assertImapOk(copyRes.status, "UID COPY");
+
+                    const deleteTag = nextTag();
+                    socket.sendLine(
+                        `${deleteTag} UID STORE ${String(uid)} +FLAGS.SILENT (\\Deleted)`,
+                    );
+                    const deleteRes = await readTaggedResponse(
+                        socket,
+                        deleteTag,
+                        "UID STORE +Deleted",
+                    );
+                    assertImapOk(deleteRes.status, "UID STORE +Deleted");
+
+                    const expungeTag = nextTag();
+                    socket.sendLine(`${expungeTag} UID EXPUNGE ${String(uid)}`);
+                    const expungeRes = await readTaggedResponse(socket, expungeTag, "UID EXPUNGE");
+
+                    if (!expungeRes.status.startsWith("OK")) {
+                        const fallbackTag = nextTag();
+                        socket.sendLine(`${fallbackTag} EXPUNGE`);
+                        const fallbackRes = await readTaggedResponse(
+                            socket,
+                            fallbackTag,
+                            "EXPUNGE",
+                        );
+                        assertImapOk(fallbackRes.status, "EXPUNGE");
+                    }
+                }
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
+            } finally {
+                socket.close();
+            }
+        },
+
+        async deleteMessage(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            uid: number,
+            trashFolderPath: string | null,
+        ): Promise<void> {
+            if (trashFolderPath !== null && trashFolderPath !== folderPath) {
+                const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
+
+                try {
+                    const selectTag = nextTag();
+                    socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                    const selectResponse = await readTaggedResponse(
+                        socket,
+                        selectTag,
+                        `SELECT ${folderPath}`,
+                    );
+                    assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+
+                    const moveTag = nextTag();
+                    socket.sendLine(
+                        `${moveTag} UID MOVE ${String(uid)} ${quoteImapString(trashFolderPath)}`,
+                    );
+                    const moveRes = await readTaggedResponse(socket, moveTag, "UID MOVE");
+
+                    if (!moveRes.status.startsWith("OK")) {
+                        const copyTag = nextTag();
+                        socket.sendLine(
+                            `${copyTag} UID COPY ${String(uid)} ${quoteImapString(trashFolderPath)}`,
+                        );
+                        const copyRes = await readTaggedResponse(socket, copyTag, "UID COPY");
+                        assertImapOk(copyRes.status, "UID COPY");
+
+                        const delTag = nextTag();
+                        socket.sendLine(
+                            `${delTag} UID STORE ${String(uid)} +FLAGS.SILENT (\\Deleted)`,
+                        );
+                        const delRes = await readTaggedResponse(
+                            socket,
+                            delTag,
+                            "UID STORE +Deleted",
+                        );
+                        assertImapOk(delRes.status, "UID STORE +Deleted");
+
+                        const expungeTag = nextTag();
+                        socket.sendLine(`${expungeTag} EXPUNGE`);
+                        await readTaggedResponse(socket, expungeTag, "EXPUNGE");
+                    }
+
+                    const logoutTag = nextTag();
+                    socket.sendLine(`${logoutTag} LOGOUT`);
+                } finally {
+                    socket.close();
+                }
+
+                return;
+            }
+
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint, null);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${folderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+
+                const delTag = nextTag();
+                socket.sendLine(`${delTag} UID STORE ${String(uid)} +FLAGS.SILENT (\\Deleted)`);
+                const delRes = await readTaggedResponse(socket, delTag, "UID STORE +Deleted");
+                assertImapOk(delRes.status, "UID STORE +Deleted");
+
+                const expungeTag = nextTag();
+                socket.sendLine(`${expungeTag} UID EXPUNGE ${String(uid)}`);
+                const expungeRes = await readTaggedResponse(socket, expungeTag, "UID EXPUNGE");
+
+                if (!expungeRes.status.startsWith("OK")) {
+                    const fallbackTag = nextTag();
+                    socket.sendLine(`${fallbackTag} EXPUNGE`);
+                    await readTaggedResponse(socket, fallbackTag, "EXPUNGE");
+                }
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
             } finally {
                 socket.close();
             }
