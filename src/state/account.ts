@@ -9,8 +9,10 @@ import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 import { atom } from "jotai";
 
+import { inferMailSecurity } from "@/src/mail";
+import type { MailSecurity } from "@/src/mail";
 import { APP_DATABASE_NAME, logInfo } from "@/src/utils";
-import type { MailSecurity, ServerFieldErrors, ServerFormState } from "@/src/views";
+import type { ServerFieldErrors, ServerFormState } from "@/src/views";
 
 import { DEFAULT_ACCOUNT_SETTINGS } from "./settings";
 
@@ -291,6 +293,8 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
 
     const imapUsername = values.imap.username.trim();
     const smtpUsername = values.useSameCredentials ? imapUsername : values.smtp.username.trim();
+    const imapSecurity = inferMailSecurity("IMAP", imapPort);
+    const smtpSecurity = inferMailSecurity("SMTP", smtpPort);
     const createdAt = Date.now();
 
     await setItemAsync(imapPasswordKey(id), values.imap.password);
@@ -311,11 +315,11 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         email,
         values.imap.host.trim(),
         imapPort,
-        values.imap.security,
+        imapSecurity,
         imapUsername,
         values.smtp.host.trim(),
         smtpPort,
-        values.smtp.security,
+        smtpSecurity,
         values.useSameCredentials ? 1 : 0,
         smtpUsername,
         DEFAULT_ACCOUNT_SETTINGS.copyTo,
@@ -332,8 +336,8 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         "Saved mail account locally",
         JSON.stringify({
             accountId: id,
-            imapSecurity: values.imap.security,
-            smtpSecurity: values.smtp.security,
+            imapSecurity,
+            smtpSecurity,
             separateSmtpCredentials: !values.useSameCredentials,
             hasPgpPrivateKey: values.pgpPrivateKeyArmored !== null,
         }),
@@ -345,11 +349,11 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         email,
         imapHost: values.imap.host.trim(),
         imapPort,
-        imapSecurity: values.imap.security,
+        imapSecurity,
         imapUsername,
         smtpHost: values.smtp.host.trim(),
         smtpPort,
-        smtpSecurity: values.smtp.security,
+        smtpSecurity,
         smtpUseSameCredentials: values.useSameCredentials,
         smtpUsername,
         copyTo: DEFAULT_ACCOUNT_SETTINGS.copyTo,

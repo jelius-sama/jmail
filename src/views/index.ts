@@ -3,8 +3,6 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-export { SecuritySelector } from "./security-selector";
-export type { MailSecurity, SecuritySelectorProps } from "./security-selector";
 export { ServerCredentialsFields } from "./server-credentials-fields";
 export type {
     ServerCredentialsFieldsProps,

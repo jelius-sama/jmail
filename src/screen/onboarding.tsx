@@ -22,7 +22,12 @@ import type { ReactElement } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { createTcpImapTransport, createTcpSmtpTransport } from "@/src/mail";
+import {
+    createTcpImapTransport,
+    createTcpSmtpTransport,
+    formatMailSecurity,
+    inferMailSecurity,
+} from "@/src/mail";
 import {
     accountsAtom,
     hasValidationErrors,
@@ -32,7 +37,7 @@ import {
 import type { OnboardingValidationErrors } from "@/src/state";
 import { logError, logInfo } from "@/src/utils";
 import { ServerCredentialsFields } from "@/src/views";
-import type { MailSecurity, ServerFormState } from "@/src/views";
+import type { ServerFormState } from "@/src/views";
 
 import type { RootStackParamList } from "./types";
 
@@ -47,13 +52,9 @@ interface ImportedPgpKey {
 const PGP_PRIVATE_KEY_BEGIN = "-----BEGIN PGP PRIVATE KEY BLOCK-----";
 const PGP_PRIVATE_KEY_END = "-----END PGP PRIVATE KEY BLOCK-----";
 
-const DEFAULT_IMAP_PORTS: ReadonlyArray<string> = ["993", "143"];
-const DEFAULT_SMTP_PORTS: ReadonlyArray<string> = ["465", "587", "25"];
-
 const INITIAL_IMAP_STATE: ServerFormState = {
     host: "",
     port: "993",
-    security: "ssl-tls",
     username: "",
     password: "",
 };
@@ -61,73 +62,24 @@ const INITIAL_IMAP_STATE: ServerFormState = {
 const INITIAL_SMTP_STATE: ServerFormState = {
     host: "",
     port: "465",
-    security: "ssl-tls",
     username: "",
     password: "",
 };
 
-function getDefaultImapPort(security: MailSecurity): string {
-    if (security === "ssl-tls") {
-        return "993";
+function getSecurityHint(protocol: "IMAP" | "SMTP", portText: string): string | null {
+    const trimmed = portText.trim();
+
+    if (!/^\d+$/.test(trimmed)) {
+        return null;
     }
 
-    return "143";
-}
+    const port = Number.parseInt(trimmed, 10);
 
-function getDefaultSmtpPort(security: MailSecurity): string {
-    if (security === "ssl-tls") {
-        return "465";
+    if (port < 1 || port > 65535) {
+        return null;
     }
 
-    if (security === "starttls") {
-        return "587";
-    }
-
-    return "25";
-}
-
-function getSecurityMismatchHint(
-    protocol: "IMAP" | "SMTP",
-    port: number,
-    security: MailSecurity,
-): string | null {
-    if (protocol === "SMTP" && port === 587 && security === "ssl-tls") {
-        return "SMTP port 587 uses STARTTLS, not SSL/TLS. Switch SMTP Security to STARTTLS.";
-    }
-
-    if (protocol === "SMTP" && port === 465 && security === "starttls") {
-        return "SMTP port 465 uses SSL/TLS, not STARTTLS. Switch SMTP Security to SSL/TLS.";
-    }
-
-    if (protocol === "IMAP" && port === 143 && security === "ssl-tls") {
-        return "IMAP port 143 uses STARTTLS, not SSL/TLS. Switch IMAP Security to STARTTLS.";
-    }
-
-    if (protocol === "IMAP" && port === 993 && security === "starttls") {
-        return "IMAP port 993 uses SSL/TLS, not STARTTLS. Switch IMAP Security to SSL/TLS.";
-    }
-
-    return null;
-}
-
-function updateServerWithDefaultPort(
-    previous: ServerFormState,
-    next: ServerFormState,
-    defaultPorts: ReadonlyArray<string>,
-    getDefaultPort: (security: MailSecurity) => string,
-): ServerFormState {
-    if (previous.security !== next.security) {
-        const trimmedPort = next.port.trim();
-
-        if (trimmedPort.length === 0 || defaultPorts.includes(trimmedPort)) {
-            return {
-                ...next,
-                port: getDefaultPort(next.security),
-            };
-        }
-    }
-
-    return next;
+    return `Inferred security: ${formatMailSecurity(inferMailSecurity(protocol, port))}`;
 }
 
 export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactElement {
@@ -147,28 +99,6 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
         null,
     );
     const [isSaving, setIsSaving] = useState<boolean>(false);
-
-    function handleImapChange(nextValue: ServerFormState): void {
-        setImap((previous) =>
-            updateServerWithDefaultPort(
-                previous,
-                nextValue,
-                DEFAULT_IMAP_PORTS,
-                getDefaultImapPort,
-            ),
-        );
-    }
-
-    function handleSmtpChange(nextValue: ServerFormState): void {
-        setSmtp((previous) =>
-            updateServerWithDefaultPort(
-                previous,
-                nextValue,
-                DEFAULT_SMTP_PORTS,
-                getDefaultSmtpPort,
-            ),
-        );
-    }
 
     async function handleImportKeyPress(): Promise<void> {
         try {
@@ -266,23 +196,8 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
 
         const imapPort = Number.parseInt(imap.port.trim(), 10);
         const smtpPort = Number.parseInt(smtp.port.trim(), 10);
-        const mismatchHint =
-            getSecurityMismatchHint("IMAP", imapPort, imap.security) !== null
-                ? getSecurityMismatchHint("IMAP", imapPort, imap.security)
-                : getSecurityMismatchHint("SMTP", smtpPort, smtp.security);
-
-        if (mismatchHint !== null) {
-            toast.show({
-                variant: "warning",
-                label: "Check server security",
-                description: mismatchHint,
-                actionLabel: "Close",
-                onActionPress: ({ hide }) => {
-                    hide();
-                },
-            });
-            return;
-        }
+        const imapSecurity = inferMailSecurity("IMAP", imapPort);
+        const smtpSecurity = inferMailSecurity("SMTP", smtpPort);
 
         setIsSaving(true);
         let stage: "IMAP" | "SMTP" | "SAVE" = "IMAP";
@@ -296,7 +211,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             await imapTransport.verifyConnection({
                 host: imap.host.trim(),
                 port: imapPort,
-                security: imap.security,
+                security: imapSecurity,
                 username: imapUsername,
                 password: imap.password,
             });
@@ -306,7 +221,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             await smtpTransport.verifyConnection({
                 host: smtp.host.trim(),
                 port: smtpPort,
-                security: smtp.security,
+                security: smtpSecurity,
                 username: smtpUsername,
                 password: smtpPassword,
             });
@@ -338,7 +253,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     stage,
                     host: stage === "IMAP" ? imap.host.trim() : smtp.host.trim(),
                     port: stage === "IMAP" ? imapPort : smtpPort,
-                    security: stage === "IMAP" ? imap.security : smtp.security,
+                    security: stage === "IMAP" ? imapSecurity : smtpSecurity,
                     error: rawDetails,
                 }),
             );
@@ -443,20 +358,22 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     <ServerCredentialsFields
                         title="Incoming mail (IMAP)"
                         hostPlaceholder="imap.example.com"
-                        portPlaceholder={getDefaultImapPort(imap.security)}
+                        portPlaceholder="993"
+                        securityHint={getSecurityHint("IMAP", imap.port)}
                         value={imap}
                         errors={imapErrors}
-                        onChange={handleImapChange}
+                        onChange={setImap}
                         credentialsToggle={null}
                     />
 
                     <ServerCredentialsFields
                         title="Outgoing mail (SMTP)"
                         hostPlaceholder="smtp.example.com"
-                        portPlaceholder={getDefaultSmtpPort(smtp.security)}
+                        portPlaceholder="465"
+                        securityHint={getSecurityHint("SMTP", smtp.port)}
                         value={smtp}
                         errors={smtpErrors}
-                        onChange={handleSmtpChange}
+                        onChange={setSmtp}
                         credentialsToggle={{
                             label: "Use same credentials as IMAP",
                             description: "Turn off if your SMTP server requires a separate login.",

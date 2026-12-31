@@ -220,12 +220,14 @@ jobs:
             - name: Update staging prerelease
               env:
                   GH_TOKEN: ${{ github.token }}
+                  REPO: ${{ github.repository }}
                   SHA: ${{ github.sha }}
               run: |
                   set -euo pipefail
                   SHORT_SHA="${SHA:0:7}"
-                  gh release delete staging --yes --cleanup-tag || true
+                  gh release delete staging --repo "$REPO" --yes --cleanup-tag || true
                   gh release create staging release/* \
+                      --repo "$REPO" \
                       --target "$SHA" \
                       --prerelease \
                       --title "Staging build (${SHORT_SHA})" \

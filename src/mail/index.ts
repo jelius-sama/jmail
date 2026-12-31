@@ -12,8 +12,10 @@ export { createTcpSmtpTransport } from "./smtp";
 export {
     createUnavailableImapTransport,
     createUnavailableSmtpTransport,
+    formatMailSecurity,
+    inferMailSecurity,
     TransportUnavailableError,
 } from "./transport";
-export type { ImapTransport, MailServerEndpoint, SmtpTransport } from "./transport";
+export type { ImapTransport, MailSecurity, MailServerEndpoint, SmtpTransport } from "./transport";
 export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "./wkd";
 export type { WkdLookupMethod, WkdLookupResult, WkdLookupUrls } from "./wkd";

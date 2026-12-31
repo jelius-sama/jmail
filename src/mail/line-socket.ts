@@ -4,7 +4,8 @@
  */
 
 import TcpSocket from "react-native-tcp-socket";
-import type { MailSecurity } from "@/src/views";
+
+import type { MailSecurity } from "./transport";
 
 type RawSocket = TcpSocket.Socket;
 
@@ -16,7 +17,7 @@ interface PendingLineReader {
 
 export interface LineSocket {
     sendLine: (line: string) => void;
-    readLine: () => Promise<string>;
+    readLine: (step: string) => Promise<string>;
     upgradeToTls: (host: string) => Promise<void>;
     close: () => void;
 }
@@ -100,7 +101,7 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
             activeSocket.write(`${line}\r\n`, "utf8");
         },
 
-        readLine(): Promise<string> {
+        readLine(step: string): Promise<string> {
             const queued = queuedLines.shift();
 
             if (queued !== undefined) {
@@ -121,7 +122,7 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
 
                     reject(
                         new Error(
-                            `Timed out waiting for server response (${String(timeoutMs)}ms).`,
+                            `Timed out waiting for server response during ${step} (${String(timeoutMs)}ms).`,
                         ),
                     );
                 }, timeoutMs);
@@ -139,11 +140,13 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
             previousSocket.removeAllListeners("data");
             previousSocket.removeAllListeners("error");
             previousSocket.removeAllListeners("close");
+            previousSocket._unregisterEvents();
             receiveBuffer = "";
             queuedLines.length = 0;
 
             return new Promise<void>((resolve, reject) => {
                 let settled = false;
+                // TcpSocketClient.m defaults rejectUnauthorized to true on iOS/Android.
                 const tlsSocket = new TcpSocket.TLSSocket(previousSocket, {});
 
                 const timerId = setTimeout(() => {
