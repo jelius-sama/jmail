@@ -15,11 +15,13 @@ import {
     parseHeaderDate,
 } from "./mime-headers";
 import type {
+    ImapFolderSearchResult,
     ImapFolderSyncResult,
     ImapFolderSyncState,
     ImapMailbox,
     ImapMessageFlags,
     ImapMessageHeader,
+    ImapOlderMessagesResult,
     ImapSpecialUse,
     ImapSyncAccountResult,
     ImapSyncOptions,
@@ -447,6 +449,46 @@ async function openAuthenticatedImapSocket(
     }
 }
 
+function parseSearchUids(lines: Array<string>): Array<number> {
+    const uids: Array<number> = [];
+
+    for (const line of lines) {
+        const match = /^\*\s+SEARCH\s+(.+)$/i.exec(line);
+
+        if (match === null) {
+            continue;
+        }
+
+        const rest = match[1].trim();
+
+        if (rest.length === 0) {
+            continue;
+        }
+
+        for (const token of rest.trim().split(/\s+/)) {
+            if (/^\d+$/.test(token)) {
+                const parsed = Number.parseInt(token, 10);
+
+                if (parsed > 0) {
+                    uids.push(parsed);
+                }
+            }
+        }
+    }
+
+    return uids;
+}
+
+function hasNonAscii(value: string): boolean {
+    for (let i = 0; i < value.length; i += 1) {
+        if (value.charCodeAt(i) > 0x7f) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 export function createTcpImapTransport(): ImapTransport {
     return {
         async verifyConnection(endpoint: MailServerEndpoint): Promise<void> {
@@ -694,6 +736,189 @@ export function createTcpImapTransport(): ImapTransport {
                 socket.sendLine(`${logoutTag} LOGOUT`);
 
                 return { folders: folderResults };
+            } finally {
+                socket.close();
+            }
+        },
+
+        async fetchOlderMessages(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            beforeUid: number | null,
+            limit: number,
+        ): Promise<ImapOlderMessagesResult> {
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${folderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+                const selectInfo = parseSelectInfo(selectResponse.lines);
+
+                const fetchedMessages: Array<ImapMessageHeader> = [];
+                let hasMore = false;
+
+                if (selectInfo.exists > 0) {
+                    if (beforeUid === null) {
+                        const startSeq = Math.max(1, selectInfo.exists - limit + 1);
+                        const fetchTag = nextTag();
+                        socket.sendLine(
+                            `${fetchTag} FETCH ${String(startSeq)}:${String(selectInfo.exists)} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                        );
+                        const fetchRes = await readFetchResponses(
+                            socket,
+                            fetchTag,
+                            `FETCH ${folderPath}`,
+                        );
+                        assertImapOk(fetchRes.status, `FETCH ${folderPath}`);
+                        hasMore = startSeq > 1;
+
+                        for (const item of fetchRes.items) {
+                            const header = toMessageHeader(item);
+
+                            if (header !== null) {
+                                fetchedMessages.push(header);
+                            }
+                        }
+                    } else if (beforeUid > 1) {
+                        const searchTag = nextTag();
+                        socket.sendLine(`${searchTag} UID SEARCH UID 1:${String(beforeUid - 1)}`);
+                        const searchRes = await readTaggedResponse(
+                            socket,
+                            searchTag,
+                            `UID SEARCH older ${folderPath}`,
+                        );
+                        assertImapOk(searchRes.status, `UID SEARCH older ${folderPath}`);
+
+                        const olderUids = parseSearchUids(searchRes.lines)
+                            .filter((uid) => uid < beforeUid)
+                            .sort((a, b) => a - b);
+                        hasMore = olderUids.length > limit;
+                        const targetUids = hasMore
+                            ? olderUids.slice(olderUids.length - limit)
+                            : olderUids;
+
+                        if (targetUids.length > 0) {
+                            const uidSet = targetUids.join(",");
+                            const fetchTag = nextTag();
+                            socket.sendLine(
+                                `${fetchTag} UID FETCH ${uidSet} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                            );
+                            const fetchRes = await readFetchResponses(
+                                socket,
+                                fetchTag,
+                                `UID FETCH older ${folderPath}`,
+                            );
+                            assertImapOk(fetchRes.status, `UID FETCH older ${folderPath}`);
+
+                            for (const item of fetchRes.items) {
+                                const header = toMessageHeader(item);
+
+                                if (header !== null) {
+                                    fetchedMessages.push(header);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
+
+                return {
+                    uidValidity: selectInfo.uidValidity,
+                    uidNext: selectInfo.uidNext,
+                    totalCount: selectInfo.exists,
+                    fetchedMessages,
+                    hasMore,
+                };
+            } finally {
+                socket.close();
+            }
+        },
+
+        async searchFolder(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            criteria: string,
+            cachedUids: ReadonlySet<number>,
+            limit: number,
+        ): Promise<ImapFolderSearchResult> {
+            const { socket, nextTag } = await openAuthenticatedImapSocket(endpoint);
+
+            try {
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(folderPath)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${folderPath}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${folderPath}`);
+
+                let searchRes: ImapResponseBlock | null = null;
+
+                if (hasNonAscii(criteria)) {
+                    const utf8Tag = nextTag();
+                    socket.sendLine(`${utf8Tag} UID SEARCH CHARSET UTF-8 ${criteria}`);
+                    const attempt = await readTaggedResponse(
+                        socket,
+                        utf8Tag,
+                        `UID SEARCH UTF-8 ${folderPath}`,
+                    );
+
+                    if (attempt.status.startsWith("OK")) {
+                        searchRes = attempt;
+                    }
+                }
+
+                if (searchRes === null) {
+                    const plainTag = nextTag();
+                    socket.sendLine(`${plainTag} UID SEARCH ${criteria}`);
+                    searchRes = await readTaggedResponse(
+                        socket,
+                        plainTag,
+                        `UID SEARCH ${folderPath}`,
+                    );
+                    assertImapOk(searchRes.status, `UID SEARCH ${folderPath}`);
+                }
+
+                const matchingUids = parseSearchUids(searchRes.lines)
+                    .sort((a, b) => b - a)
+                    .slice(0, limit);
+                const missingUids = matchingUids.filter((uid) => !cachedUids.has(uid));
+                const fetchedMessages: Array<ImapMessageHeader> = [];
+
+                if (missingUids.length > 0) {
+                    const fetchTag = nextTag();
+                    socket.sendLine(
+                        `${fetchTag} UID FETCH ${missingUids.join(",")} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                    );
+                    const fetchRes = await readFetchResponses(
+                        socket,
+                        fetchTag,
+                        `UID FETCH search ${folderPath}`,
+                    );
+                    assertImapOk(fetchRes.status, `UID FETCH search ${folderPath}`);
+
+                    for (const item of fetchRes.items) {
+                        const header = toMessageHeader(item);
+
+                        if (header !== null) {
+                            fetchedMessages.push(header);
+                        }
+                    }
+                }
+
+                const logoutTag = nextTag();
+                socket.sendLine(`${logoutTag} LOGOUT`);
+
+                return { matchingUids, fetchedMessages };
             } finally {
                 socket.close();
             }

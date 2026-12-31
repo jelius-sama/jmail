@@ -23,20 +23,31 @@ export type {
 } from "./account";
 export {
     applyAccountSyncResults,
+    applyOlderMessagesResult,
     deleteMailForAccount,
+    getCachedUidsSet,
+    getFolderCacheStats,
     getFolderSyncStates,
     listMailFolders,
     listMailMessages,
+    makeMessageId,
+    markFolderOldestReached,
+    upsertFetchedMessages,
 } from "./mail-store";
 export type { StoredMailFolder, StoredMailMessage } from "./mail-store";
 export {
     ACCOUNT_BADGE_COLORS,
+    canLoadMoreForFilter,
     filterMessages,
     getAccountBadgeColor,
     INBOX_FOLDER_FILTER,
+    loadMoreMessagesForFilter,
+    MAIL_PAGE_SIZE,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    resolveTargetFolders,
+    searchServerForFilter,
     selectedAccountIdAtom,
     shouldRunAutoSync,
     syncAllAccounts,

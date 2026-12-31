@@ -70,6 +70,19 @@ export interface ImapSyncAccountResult {
     folders: Array<ImapFolderSyncResult>;
 }
 
+export interface ImapOlderMessagesResult {
+    uidValidity: number | null;
+    uidNext: number | null;
+    totalCount: number;
+    fetchedMessages: Array<ImapMessageHeader>;
+    hasMore: boolean;
+}
+
+export interface ImapFolderSearchResult {
+    matchingUids: Array<number>;
+    fetchedMessages: Array<ImapMessageHeader>;
+}
+
 export function inferMailSecurity(protocol: "IMAP" | "SMTP", port: number): MailSecurity {
     if (protocol === "IMAP") {
         if (port === 143) {
@@ -113,6 +126,19 @@ export interface ImapTransport {
         folderStates: ReadonlyArray<ImapFolderSyncState>,
         options: ImapSyncOptions,
     ) => Promise<ImapSyncAccountResult>;
+    fetchOlderMessages: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        beforeUid: number | null,
+        limit: number,
+    ) => Promise<ImapOlderMessagesResult>;
+    searchFolder: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        criteria: string,
+        cachedUids: ReadonlySet<number>,
+        limit: number,
+    ) => Promise<ImapFolderSearchResult>;
 }
 
 export interface SmtpTransport {
@@ -134,6 +160,12 @@ export function createUnavailableImapTransport(): ImapTransport {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
         syncAccount(): Promise<ImapSyncAccountResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        fetchOlderMessages(): Promise<ImapOlderMessagesResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        searchFolder(): Promise<ImapFolderSearchResult> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
     };

@@ -6,7 +6,12 @@
 import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
-import type { ImapFolderSyncResult, ImapFolderSyncState, ImapSpecialUse } from "@/src/mail";
+import type {
+    ImapFolderSyncResult,
+    ImapFolderSyncState,
+    ImapMessageHeader,
+    ImapSpecialUse,
+} from "@/src/mail";
 import { APP_DATABASE_NAME } from "@/src/utils";
 
 export interface StoredMailFolder {
@@ -20,6 +25,7 @@ export interface StoredMailFolder {
     uidNext: number | null;
     totalCount: number;
     unreadCount: number;
+    oldestReached: boolean;
     lastSyncedAt: number | null;
 }
 
@@ -56,6 +62,7 @@ interface RawFolderRow {
     uidNext: number | null;
     totalCount: number;
     unreadCount: number;
+    oldestReached: number;
     lastSyncedAt: number | null;
 }
 
@@ -88,6 +95,10 @@ interface RawUidRangeRow {
     maxCachedUid: number | null;
 }
 
+interface TableInfoRow {
+    name: string;
+}
+
 const CREATE_MAIL_TABLES_SQL = `
 CREATE TABLE IF NOT EXISTS mail_folders (
     account_id TEXT NOT NULL,
@@ -100,6 +111,7 @@ CREATE TABLE IF NOT EXISTS mail_folders (
     uid_next INTEGER,
     total_count INTEGER NOT NULL,
     unread_count INTEGER NOT NULL,
+    oldest_reached INTEGER NOT NULL DEFAULT 0,
     last_synced_at INTEGER,
     PRIMARY KEY (account_id, path)
 );
@@ -144,6 +156,7 @@ SELECT
     uid_next AS uidNext,
     total_count AS totalCount,
     unread_count AS unreadCount,
+    oldest_reached AS oldestReached,
     last_synced_at AS lastSyncedAt
 FROM mail_folders
 ORDER BY display_name ASC;
@@ -173,7 +186,7 @@ SELECT
 FROM mail_messages m
 LEFT JOIN mail_folders f
     ON f.account_id = m.account_id AND f.path = m.folder_path
-ORDER BY m.date_ms DESC;
+ORDER BY m.date_ms DESC, m.uid DESC;
 `;
 
 const SELECT_FOLDER_SYNC_STATES_SQL = `
@@ -201,8 +214,9 @@ INSERT INTO mail_folders (
     uid_next,
     total_count,
     unread_count,
+    oldest_reached,
     last_synced_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
 ON CONFLICT(account_id, path) DO UPDATE SET
     display_name = excluded.display_name,
     special_use = excluded.special_use,
@@ -258,12 +272,35 @@ SET is_seen = ?, is_flagged = ?, is_answered = ?, is_draft = ?
 WHERE account_id = ? AND folder_path = ? AND uid = ?;
 `;
 
+const UPDATE_FOLDER_PAGINATION_SQL = `
+UPDATE mail_folders
+SET
+    uid_validity = COALESCE(?, uid_validity),
+    uid_next = COALESCE(?, uid_next),
+    total_count = ?,
+    oldest_reached = ?,
+    last_synced_at = ?
+WHERE account_id = ? AND path = ?;
+`;
+
 let mailDb: SQLiteDatabase | null = null;
+
+function ensureFolderColumns(db: SQLiteDatabase): void {
+    const columns = db.getAllSync<TableInfoRow>("PRAGMA table_info(mail_folders);");
+    const hasOldestReached = columns.some((col) => col.name === "oldest_reached");
+
+    if (!hasOldestReached) {
+        db.execSync(
+            "ALTER TABLE mail_folders ADD COLUMN oldest_reached INTEGER NOT NULL DEFAULT 0;",
+        );
+    }
+}
 
 function getMailDatabase(): SQLiteDatabase {
     if (mailDb === null) {
         const db = openDatabaseSync(APP_DATABASE_NAME);
         db.execSync(CREATE_MAIL_TABLES_SQL);
+        ensureFolderColumns(db);
         mailDb = db;
     }
 
@@ -294,6 +331,7 @@ function mapFolderRow(row: RawFolderRow): StoredMailFolder {
         uidNext: row.uidNext,
         totalCount: row.totalCount,
         unreadCount: row.unreadCount,
+        oldestReached: row.oldestReached === 1,
         lastSyncedAt: row.lastSyncedAt,
     };
 }
@@ -322,8 +360,39 @@ function mapMessageRow(row: RawMessageRow): StoredMailMessage {
     };
 }
 
-function makeMessageId(accountId: string, folderPath: string, uid: number): string {
+export function makeMessageId(accountId: string, folderPath: string, uid: number): string {
     return `${accountId}:${folderPath}:${String(uid)}`;
+}
+
+function upsertMessageHeaders(
+    db: SQLiteDatabase,
+    accountId: string,
+    folderPath: string,
+    messages: ReadonlyArray<ImapMessageHeader>,
+): void {
+    for (const msg of messages) {
+        db.runSync(
+            UPSERT_MESSAGE_SQL,
+            makeMessageId(accountId, folderPath, msg.uid),
+            accountId,
+            folderPath,
+            msg.uid,
+            msg.messageId,
+            msg.fromName,
+            msg.fromAddress,
+            msg.toAddresses,
+            msg.subject,
+            msg.snippet,
+            msg.dateMs,
+            msg.sizeBytes,
+            msg.isSeen ? 1 : 0,
+            msg.isFlagged ? 1 : 0,
+            msg.isAnswered ? 1 : 0,
+            msg.isDraft ? 1 : 0,
+            msg.hasAttachmentHint ? 1 : 0,
+            msg.inReplyTo,
+        );
+    }
 }
 
 export function listMailFolders(): Array<StoredMailFolder> {
@@ -349,6 +418,97 @@ export function getFolderSyncStates(accountId: string): Array<ImapFolderSyncStat
             minCachedUid: row.minCachedUid,
             maxCachedUid: row.maxCachedUid,
         };
+    });
+}
+
+export function getFolderCacheStats(
+    accountId: string,
+    folderPath: string,
+): { count: number; minUid: number | null } {
+    const db = getMailDatabase();
+    const row = db.getFirstSync<{ count: number; minUid: number | null }>(
+        "SELECT COUNT(*) AS count, MIN(uid) AS minUid FROM mail_messages WHERE account_id = ? AND folder_path = ?;",
+        accountId,
+        folderPath,
+    );
+
+    if (row === null) {
+        return { count: 0, minUid: null };
+    }
+
+    return { count: row.count, minUid: row.minUid };
+}
+
+export function getCachedUidsSet(accountId: string, folderPath: string): Set<number> {
+    const db = getMailDatabase();
+    const rows = db.getAllSync<{ uid: number }>(
+        "SELECT uid FROM mail_messages WHERE account_id = ? AND folder_path = ?;",
+        accountId,
+        folderPath,
+    );
+    const set = new Set<number>();
+
+    for (const row of rows) {
+        set.add(row.uid);
+    }
+
+    return set;
+}
+
+export function markFolderOldestReached(
+    accountId: string,
+    folderPath: string,
+    reached: boolean,
+): void {
+    const db = getMailDatabase();
+    db.runSync(
+        "UPDATE mail_folders SET oldest_reached = ? WHERE account_id = ? AND path = ?;",
+        reached ? 1 : 0,
+        accountId,
+        folderPath,
+    );
+}
+
+export function applyOlderMessagesResult(
+    accountId: string,
+    folderPath: string,
+    uidValidity: number | null,
+    uidNext: number | null,
+    totalCount: number,
+    messages: ReadonlyArray<ImapMessageHeader>,
+    hasMore: boolean,
+    syncedAtMs: number,
+): void {
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function writeOlderMessages(): void {
+        upsertMessageHeaders(db, accountId, folderPath, messages);
+        db.runSync(
+            UPDATE_FOLDER_PAGINATION_SQL,
+            uidValidity,
+            uidNext,
+            totalCount,
+            hasMore ? 0 : 1,
+            syncedAtMs,
+            accountId,
+            folderPath,
+        );
+    });
+}
+
+export function upsertFetchedMessages(
+    accountId: string,
+    folderPath: string,
+    messages: ReadonlyArray<ImapMessageHeader>,
+): void {
+    if (messages.length === 0) {
+        return;
+    }
+
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function writeFetchedMessages(): void {
+        upsertMessageHeaders(db, accountId, folderPath, messages);
     });
 }
 
@@ -387,31 +547,15 @@ export function applyAccountSyncResults(
                     accountId,
                     folderPath,
                 );
-            }
-
-            for (const msg of result.fetchedMessages) {
                 db.runSync(
-                    UPSERT_MESSAGE_SQL,
-                    makeMessageId(accountId, folderPath, msg.uid),
+                    "UPDATE mail_folders SET oldest_reached = ? WHERE account_id = ? AND path = ?;",
+                    result.totalCount === 0 ? 1 : 0,
                     accountId,
                     folderPath,
-                    msg.uid,
-                    msg.messageId,
-                    msg.fromName,
-                    msg.fromAddress,
-                    msg.toAddresses,
-                    msg.subject,
-                    msg.snippet,
-                    msg.dateMs,
-                    msg.sizeBytes,
-                    msg.isSeen ? 1 : 0,
-                    msg.isFlagged ? 1 : 0,
-                    msg.isAnswered ? 1 : 0,
-                    msg.isDraft ? 1 : 0,
-                    msg.hasAttachmentHint ? 1 : 0,
-                    msg.inReplyTo,
                 );
             }
+
+            upsertMessageHeaders(db, accountId, folderPath, result.fetchedMessages);
 
             for (const flagUpdate of result.flagUpdates) {
                 db.runSync(
