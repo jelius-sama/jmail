@@ -6,6 +6,7 @@
 import {
     createTcpImapTransport,
     decodeBase64ToUint8Array,
+    decryptPgpEncryptedMessage,
     encodeBytesToBase64,
     hasWebCryptoSubtle,
     inspectPublicKeyBytes,
@@ -16,12 +17,20 @@ import {
 import type {
     ImapFlagPatch,
     MailServerEndpoint,
+    ParsedEmailContent,
     ParsedPgpSignatureInfo,
+    PgpDecryptStatus,
     PgpVerificationResult,
 } from "@/src/mail";
 import { logError } from "@/src/utils";
 
-import { getAccountCredentials } from "./account";
+import {
+    clearAccountPgpPassphrase,
+    getAccountCredentials,
+    getAccountPgpPassphrase,
+    getAccountPgpPrivateKey,
+    saveAccountPgpPassphrase,
+} from "./account";
 import type { StoredAccount } from "./account";
 import {
     getCachedMessageBody,
@@ -256,4 +265,86 @@ export async function verifyMessagePgpAction(
 
     const keyBytes = decodeBase64ToUint8Array(wkdKey.keyBase64);
     return verifyPgpSignedContent(pgpSigned, keyBytes, wkdKey.method, wkdKey.url);
+}
+
+export interface DecryptedMessageResult {
+    status: PgpDecryptStatus;
+    content: ParsedEmailContent | null;
+    verification: PgpVerificationResult | null;
+    errorMessage: string | null;
+}
+
+export async function decryptMessageAction(
+    account: StoredAccount,
+    message: StoredMailMessage,
+    armoredMessage: string,
+    passphrase: string | null,
+    rememberPassphrase: boolean,
+    forceRefreshWkd: boolean,
+): Promise<DecryptedMessageResult> {
+    const privateKeyArmored = await getAccountPgpPrivateKey(account.id);
+
+    if (privateKeyArmored === null || privateKeyArmored.trim().length === 0) {
+        return {
+            status: "missing-key",
+            content: null,
+            verification: null,
+            errorMessage: "No OpenPGP private key is imported for this account.",
+        };
+    }
+
+    const storedPassphrase = passphrase === null ? await getAccountPgpPassphrase(account.id) : null;
+    const effectivePassphrase = passphrase !== null ? passphrase : storedPassphrase;
+    const usedStoredPassphrase = passphrase === null && storedPassphrase !== null;
+
+    const wkdKey = await lookupSenderWkdKeyAction(message.fromAddress, forceRefreshWkd).catch(
+        function ignoreWkdError(): null {
+            return null;
+        },
+    );
+    const verificationKeyBytes =
+        wkdKey !== null ? decodeBase64ToUint8Array(wkdKey.keyBase64) : null;
+    const decrypted = await decryptPgpEncryptedMessage(
+        armoredMessage,
+        privateKeyArmored,
+        effectivePassphrase,
+        verificationKeyBytes,
+        wkdKey !== null ? wkdKey.method : null,
+        wkdKey !== null ? wkdKey.url : null,
+    );
+
+    if (decrypted.status !== "decrypted" || decrypted.plaintext === null) {
+        if (usedStoredPassphrase && decrypted.status === "needs-passphrase") {
+            await clearAccountPgpPassphrase(account.id);
+        }
+
+        return {
+            status: decrypted.status,
+            content: null,
+            verification: null,
+            errorMessage: decrypted.errorMessage,
+        };
+    }
+
+    if (rememberPassphrase && passphrase !== null && passphrase.length > 0) {
+        await saveAccountPgpPassphrase(account.id, passphrase);
+    }
+
+    const content = await parseFullEmailMessage(decrypted.plaintext);
+    let verification = decrypted.verification;
+
+    if (content.pgpSigned !== null) {
+        verification = await verifyMessagePgpAction(
+            message.fromAddress,
+            content.pgpSigned,
+            forceRefreshWkd,
+        );
+    }
+
+    return {
+        status: "decrypted",
+        content,
+        verification,
+        errorMessage: null,
+    };
 }

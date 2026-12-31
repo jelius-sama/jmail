@@ -9,6 +9,7 @@ import type { ParsedPgpSignatureInfo } from "./mime-parser";
 import type { WkdLookupMethod } from "./wkd";
 
 export type PgpVerificationStatus = "unsigned" | "valid" | "invalid" | "no-key" | "error";
+export type PgpDecryptStatus = "decrypted" | "needs-passphrase" | "missing-key" | "error";
 
 export interface ParsedPublicKeySummary {
     fingerprint: string;
@@ -27,9 +28,16 @@ export interface PgpVerificationResult {
     errorMessage: string | null;
 }
 
+export interface PgpDecryptResult {
+    status: PgpDecryptStatus;
+    plaintext: string | null;
+    verification: PgpVerificationResult | null;
+    errorMessage: string | null;
+}
+
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const WEBCRYPTO_MISSING_MESSAGE =
-    "OpenPGP verification requires WebCrypto (crypto.subtle), which is not available in Hermes yet.";
+    "OpenPGP requires WebCrypto (crypto.subtle) via react-native-quick-crypto, which is not available in this runtime.";
 
 let cryptoReady = false;
 
@@ -290,6 +298,121 @@ export async function verifyPgpSignedContent(
             userIds: [],
             wkdMethod,
             wkdUrl,
+            errorMessage: error instanceof Error ? error.message : String(error),
+        };
+    }
+}
+
+export async function decryptPgpEncryptedMessage(
+    armoredMessage: string,
+    privateKeyArmored: string,
+    passphrase: string | null,
+    verificationPublicKeyBytes: Uint8Array | null,
+    wkdMethod: WkdLookupMethod | null,
+    wkdUrl: string | null,
+): Promise<PgpDecryptResult> {
+    ensureWebCryptoRandom();
+
+    if (!hasWebCryptoSubtle()) {
+        return {
+            status: "error",
+            plaintext: null,
+            verification: null,
+            errorMessage: WEBCRYPTO_MISSING_MESSAGE,
+        };
+    }
+
+    try {
+        const openpgp = await import("openpgp");
+        let privateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
+
+        if (!privateKey.isDecrypted()) {
+            if (passphrase === null || passphrase.length === 0) {
+                return {
+                    status: "needs-passphrase",
+                    plaintext: null,
+                    verification: null,
+                    errorMessage: null,
+                };
+            }
+
+            try {
+                privateKey = await openpgp.decryptKey({ privateKey, passphrase });
+            } catch {
+                return {
+                    status: "needs-passphrase",
+                    plaintext: null,
+                    verification: null,
+                    errorMessage: "Incorrect OpenPGP key passphrase. Please try again.",
+                };
+            }
+        }
+
+        const verificationKey =
+            verificationPublicKeyBytes !== null
+                ? await openpgp.readKey({ binaryKey: verificationPublicKeyBytes })
+                : null;
+        const message = await openpgp.readMessage({ armoredMessage });
+        const result = await openpgp.decrypt({
+            message,
+            decryptionKeys: privateKey,
+            verificationKeys: verificationKey !== null ? verificationKey.toPublic() : undefined,
+            format: "utf8",
+        });
+
+        let verification: PgpVerificationResult | null = null;
+
+        if (result.signatures.length > 0) {
+            const firstSig = result.signatures[0];
+            const sigKeyId = firstSig.keyID.toHex().toUpperCase();
+
+            if (verificationKey === null) {
+                verification = {
+                    status: "no-key",
+                    kind: "mime",
+                    fingerprint: null,
+                    keyId: sigKeyId,
+                    userIds: [],
+                    wkdMethod: null,
+                    wkdUrl: null,
+                    errorMessage: null,
+                };
+            } else {
+                const fingerprint = verificationKey.getFingerprint().toUpperCase();
+                const userIds = verificationKey.getUserIDs();
+                let isValid = false;
+
+                try {
+                    await firstSig.verified;
+                    isValid = true;
+                } catch {
+                    isValid = false;
+                }
+
+                verification = {
+                    status: isValid ? "valid" : "invalid",
+                    kind: "mime",
+                    fingerprint,
+                    keyId: fingerprint.slice(-16),
+                    userIds,
+                    wkdMethod,
+                    wkdUrl,
+                    errorMessage: isValid ? null : "Signature verification failed.",
+                };
+            }
+        }
+
+        return {
+            status: "decrypted",
+            plaintext: typeof result.data === "string" ? result.data : String(result.data),
+            verification,
+            errorMessage: null,
+        };
+    } catch (error: unknown) {
+        return {
+            status: "error",
+            plaintext: null,
+            verification: null,
             errorMessage: error instanceof Error ? error.message : String(error),
         };
     }

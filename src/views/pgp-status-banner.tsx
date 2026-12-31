@@ -15,6 +15,7 @@ import type { StoredWkdKey } from "@/src/state";
 export interface PgpStatusBannerProps {
     isSigned: boolean;
     isEncrypted: boolean;
+    isDecrypted: boolean;
     isChecking: boolean;
     verification: PgpVerificationResult | null;
     discoveredWkdKey: StoredWkdKey | null;
@@ -24,6 +25,7 @@ export interface PgpStatusBannerProps {
 export function PgpStatusBanner({
     isSigned,
     isEncrypted,
+    isDecrypted,
     isChecking,
     verification,
     discoveredWkdKey,
@@ -37,7 +39,22 @@ export function PgpStatusBanner({
         "muted",
     ]);
 
-    if (isEncrypted && verification === null && !isChecking) {
+    if (isChecking) {
+        return (
+            <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5">
+                <Spinner size="sm" color={accent} />
+                <Text className="flex-1 text-xs text-muted">
+                    {isEncrypted && !isDecrypted
+                        ? "Decrypting OpenPGP message..."
+                        : isSigned
+                          ? "Verifying OpenPGP signature via WKD..."
+                          : "Checking sender OpenPGP key via WKD..."}
+                </Text>
+            </View>
+        );
+    }
+
+    if (isEncrypted && !isDecrypted) {
         return (
             <View className="mx-4 mt-2 gap-1 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5">
                 <View className="flex-row items-center gap-2">
@@ -47,21 +64,8 @@ export function PgpStatusBanner({
                     </Text>
                 </View>
                 <Text className="text-xs text-muted">
-                    This message is encrypted. On-device decryption and inner signature verification
-                    require WebCrypto (crypto.subtle), which Hermes does not include yet.
-                </Text>
-            </View>
-        );
-    }
-
-    if (isChecking) {
-        return (
-            <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5">
-                <Spinner size="sm" color={accent} />
-                <Text className="flex-1 text-xs text-muted">
-                    {isSigned
-                        ? "Verifying OpenPGP signature via WKD..."
-                        : "Checking sender OpenPGP key via WKD..."}
+                    Unlock your account&apos;s OpenPGP private key below to read and verify this
+                    message.
                 </Text>
             </View>
         );
@@ -76,14 +80,15 @@ export function PgpStatusBanner({
                   : "";
         const methodLabel =
             verification.wkdMethod !== null ? `WKD (${verification.wkdMethod})` : "OpenPGP";
+        const statusLabel = isDecrypted
+            ? `Encrypted · Valid signature · ${methodLabel}`
+            : `Valid signature · ${methodLabel}`;
 
         return (
             <View className="mx-4 mt-2 gap-1 rounded-xl border border-success/40 bg-success/10 px-3 py-2.5">
                 <View className="flex-row items-center gap-2">
                     <Ionicons name="shield-checkmark" size={16} color={success} />
-                    <Text className="flex-1 text-xs font-semibold text-success">
-                        Valid signature · {methodLabel}
-                    </Text>
+                    <Text className="flex-1 text-xs font-semibold text-success">{statusLabel}</Text>
                 </View>
                 {keyLabel.length > 0 ? (
                     <Text selectable className="font-mono text-xs text-muted">
@@ -100,7 +105,9 @@ export function PgpStatusBanner({
                 <Ionicons name="alert-circle" size={16} color={danger} />
                 <View className="flex-1 gap-0.5">
                     <Text className="text-xs font-semibold text-danger">
-                        Invalid OpenPGP signature
+                        {isDecrypted
+                            ? "Encrypted · Invalid OpenPGP signature"
+                            : "Invalid OpenPGP signature"}
                     </Text>
                     {verification.errorMessage !== null ? (
                         <Text className="text-xs text-muted">{verification.errorMessage}</Text>
@@ -119,7 +126,9 @@ export function PgpStatusBanner({
                 <Ionicons name="warning" size={16} color={danger} />
                 <View className="flex-1 gap-0.5">
                     <Text className="text-xs font-semibold text-danger">
-                        Signature check failed
+                        {isDecrypted
+                            ? "Encrypted · Signature check failed"
+                            : "Signature check failed"}
                     </Text>
                     {verification.errorMessage !== null ? (
                         <Text className="text-xs text-muted">{verification.errorMessage}</Text>
@@ -128,6 +137,31 @@ export function PgpStatusBanner({
                 <Button size="sm" variant="secondary" onPress={onCheckWkd}>
                     <Button.Label>Retry</Button.Label>
                 </Button>
+            </View>
+        );
+    }
+
+    if (isDecrypted && verification !== null && verification.status === "no-key") {
+        return (
+            <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5">
+                <Ionicons name="lock-closed" size={16} color={warning} />
+                <Text className="flex-1 text-xs text-foreground">
+                    Encrypted · Signed (no public key found via WKD).
+                </Text>
+                <Button size="sm" variant="secondary" onPress={onCheckWkd}>
+                    <Button.Label>Check WKD</Button.Label>
+                </Button>
+            </View>
+        );
+    }
+
+    if (isDecrypted) {
+        return (
+            <View className="mx-4 mt-2 flex-row items-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2.5">
+                <Ionicons name="lock-closed" size={16} color={success} />
+                <Text className="flex-1 text-xs font-semibold text-success">
+                    Encrypted message (decrypted)
+                </Text>
             </View>
         );
     }

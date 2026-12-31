@@ -4,6 +4,7 @@
  */
 
 import { getRandomValues } from "expo-crypto";
+import { install as installQuickCrypto } from "react-native-quick-crypto";
 
 interface MinimalTextDecoderOptions {
     ignoreBOM: boolean | undefined;
@@ -353,6 +354,14 @@ export function installWebGlobals(): void {
     }
 
     installArrayBufferBlobPatch(scope);
+
+    // Install react-native-quick-crypto (Nitro/OpenSSL JSI) so openpgp v6 has
+    // native WebCrypto (crypto.subtle) and CSPRNG support on Hermes.
+    try {
+        installQuickCrypto();
+    } catch {
+        // Fallback for non-native tooling/Node tests where Nitro is not linked.
+    }
 
     const existingCrypto = scope["crypto"];
 

@@ -38,7 +38,8 @@
                 }
             ],
             "expo-sharing",
-            "expo-background-task"
+            "expo-background-task",
+            "react-native-quick-crypto"
         ]
     }
 }

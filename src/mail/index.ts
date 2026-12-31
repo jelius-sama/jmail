@@ -40,13 +40,20 @@ export type {
 } from "./mime-parser";
 export {
     decodeBase64ToUint8Array,
+    decryptPgpEncryptedMessage,
     encodeBytesToBase64,
     formatFingerprint,
     hasWebCryptoSubtle,
     inspectPublicKeyBytes,
     verifyPgpSignedContent,
 } from "./pgp";
-export type { ParsedPublicKeySummary, PgpVerificationResult, PgpVerificationStatus } from "./pgp";
+export type {
+    ParsedPublicKeySummary,
+    PgpDecryptResult,
+    PgpDecryptStatus,
+    PgpVerificationResult,
+    PgpVerificationStatus,
+} from "./pgp";
 export {
     buildImapSearchCriteria,
     hasActiveSearchTerms,
