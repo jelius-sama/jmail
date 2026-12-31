@@ -28,6 +28,14 @@ export type { ParsedAddress } from "./mime-headers";
 export { parseFullEmailMessage } from "./mime-parser";
 export type { ParsedAttachment, ParsedEmailContent, ParsedPgpSignatureInfo } from "./mime-parser";
 export {
+    decodeBase64ToUint8Array,
+    encodeBytesToBase64,
+    formatFingerprint,
+    inspectPublicKeyBytes,
+    verifyPgpSignedContent,
+} from "./pgp";
+export type { ParsedPublicKeySummary, PgpVerificationResult, PgpVerificationStatus } from "./pgp";
+export {
     buildImapSearchCriteria,
     hasActiveSearchTerms,
     matchesMailSearch,
