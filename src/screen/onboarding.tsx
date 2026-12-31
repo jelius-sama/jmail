@@ -4,13 +4,31 @@
  */
 
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, Card, Description, Input, Label, TextField, useToast } from "heroui-native";
+import {
+    Button,
+    Card,
+    Description,
+    FieldError,
+    Input,
+    Label,
+    TextField,
+    useToast,
+} from "heroui-native";
+import { useSetAtom } from "jotai";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { logInfo } from "@/src/utils";
+import { createTcpImapTransport, createTcpSmtpTransport } from "@/src/mail";
+import {
+    accountsAtom,
+    hasValidationErrors,
+    saveAccount,
+    validateOnboardingForm,
+} from "@/src/state";
+import type { OnboardingValidationErrors } from "@/src/state";
+import { logError } from "@/src/utils";
 import { ServerCredentialsFields } from "@/src/views";
 import type { MailSecurity, ServerFormState } from "@/src/views";
 
@@ -57,6 +75,7 @@ function getDefaultSmtpPort(security: MailSecurity): string {
 export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
+    const setAccounts = useSetAtom(accountsAtom);
 
     const canGoBack = navigation.canGoBack();
 
@@ -65,30 +84,99 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
     const [imap, setImap] = useState<ServerFormState>(INITIAL_IMAP_STATE);
     const [smtp, setSmtp] = useState<ServerFormState>(INITIAL_SMTP_STATE);
     const [useSameCredentials, setUseSameCredentials] = useState<boolean>(true);
+    const [validationErrors, setValidationErrors] = useState<OnboardingValidationErrors | null>(
+        null,
+    );
+    const [isSaving, setIsSaving] = useState<boolean>(false);
 
-    function handleAddAccountPress(): void {
-        logInfo(
-            "onboarding",
-            "Add account pressed in UI preview",
-            JSON.stringify({
-                hasEmail: email.trim().length > 0,
-                hasLabel: accountLabel.trim().length > 0,
-                imapSecurity: imap.security,
-                smtpSecurity: smtp.security,
-                separateSmtpCredentials: !useSameCredentials,
-            }),
-        );
+    async function handleAddAccountPress(): Promise<void> {
+        const formValues = {
+            email,
+            label: accountLabel,
+            imap,
+            smtp,
+            useSameCredentials,
+        };
+        const errors = validateOnboardingForm(formValues);
+        setValidationErrors(errors);
 
-        toast.show({
-            variant: "accent",
-            label: "UI preview only",
-            description: "Account verification and key import will be wired in the next PR.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
-        });
+        if (hasValidationErrors(errors)) {
+            toast.show({
+                variant: "danger",
+                label: "Check account details",
+                description: "Fix the highlighted fields before adding your account.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+            return;
+        }
+
+        setIsSaving(true);
+
+        try {
+            const imapPort = Number.parseInt(imap.port.trim(), 10);
+            const smtpPort = Number.parseInt(smtp.port.trim(), 10);
+            const imapUsername = imap.username.trim();
+            const smtpUsername = useSameCredentials ? imapUsername : smtp.username.trim();
+            const smtpPassword = useSameCredentials ? imap.password : smtp.password;
+
+            const imapTransport = createTcpImapTransport();
+            await imapTransport.verifyConnection({
+                host: imap.host.trim(),
+                port: imapPort,
+                security: imap.security,
+                username: imapUsername,
+                password: imap.password,
+            });
+
+            const smtpTransport = createTcpSmtpTransport();
+            await smtpTransport.verifyConnection({
+                host: smtp.host.trim(),
+                port: smtpPort,
+                security: smtp.security,
+                username: smtpUsername,
+                password: smtpPassword,
+            });
+
+            const savedAccount = await saveAccount(formValues);
+            setAccounts((previous) => [...previous, savedAccount]);
+
+            toast.show({
+                variant: "success",
+                label: "Account added",
+                description: "Verified IMAP and SMTP credentials and saved your account.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+
+            if (canGoBack) {
+                navigation.goBack();
+            }
+        } catch (error: unknown) {
+            const details = error instanceof Error ? error.message : String(error);
+            logError("onboarding", "Failed to verify or save mail account", details);
+
+            toast.show({
+                variant: "danger",
+                label: "Could not add account",
+                description: details,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } finally {
+            setIsSaving(false);
+        }
     }
+
+    const emailError = validationErrors !== null ? validationErrors.email : null;
+    const imapErrors = validationErrors !== null ? validationErrors.imap : null;
+    const smtpErrors = validationErrors !== null ? validationErrors.smtp : null;
 
     return (
         <View
@@ -134,7 +222,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             <Card.Title>Account</Card.Title>
                         </Card.Header>
                         <Card.Body className="gap-4 pt-3">
-                            <TextField>
+                            <TextField isInvalid={emailError !== null}>
                                 <Label>Email address</Label>
                                 <Input
                                     variant="secondary"
@@ -148,6 +236,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                                         setEmail(text);
                                     }}
                                 />
+                                {emailError !== null ? <FieldError>{emailError}</FieldError> : null}
                             </TextField>
 
                             <TextField>
@@ -173,6 +262,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                         hostPlaceholder="imap.example.com"
                         portPlaceholder={getDefaultImapPort(imap.security)}
                         value={imap}
+                        errors={imapErrors}
                         onChange={setImap}
                         credentialsToggle={null}
                     />
@@ -182,6 +272,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                         hostPlaceholder="smtp.example.com"
                         portPlaceholder={getDefaultSmtpPort(smtp.security)}
                         value={smtp}
+                        errors={smtpErrors}
                         onChange={setSmtp}
                         credentialsToggle={{
                             label: "Use same credentials as IMAP",
@@ -211,11 +302,12 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                     <Button
                         size="lg"
                         className="w-full"
+                        isDisabled={isSaving}
                         onPress={() => {
-                            handleAddAccountPress();
+                            void handleAddAccountPress();
                         }}
                     >
-                        Add account
+                        {isSaving ? "Verifying..." : "Add account"}
                     </Button>
                 </View>
             </KeyboardAvoidingView>
