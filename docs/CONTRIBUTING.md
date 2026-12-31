@@ -21,6 +21,38 @@ model or coding agent authored or significantly assisted with a commit, credit
 it accurately in the commit metadata (author and `Signed-off-by:` or
 `Co-developed-by:` trailer).
 
+## Strictly Forbidden: Anthropic Models and Tooling
+
+The use of **any** Anthropic AI model (Claude, all variants) or Anthropic
+tooling (Claude Code, Claude Desktop, Anthropic SDK/CLI workflows, etc.) is
+**strictly forbidden** for any contribution to Jmail. Patches created with
+Anthropic models or tooling will be rejected immediately.
+
+Why:
+
+1. **Pure hypocrisy over who gets to use AI.** Anthropic lectures the world
+   about "safety" and acts like it gets to dictate how AI should be used and
+   who is allowed to touch it, gatekeeping access behind moralizing policies
+   whenever it suits their PR or business interests.
+2. **Double standards on training data vs. distillation.** Anthropic throws a
+   fit over distillation — treating other people learning from model outputs as
+   some unforgivable sin — while building its entire business by hoovering up
+   public data with zero respect for attribution or licensing. That is blatant
+   hypocrisy: "rules for thee, not for me."
+3. **Malware and spyware in their own desktop app.** Anthropic expects users to
+   trust them as the self-appointed adults in the room while shipping invasive
+   data collection and keylogger-style spyware behavior inside their own
+   desktop software.
+4. **The absurd keylogger double standard.** Ask Claude to help build a
+   keylogger for legitimate reasons and it immediately refuses and scolds you
+   like a schoolteacher — yet Claude's own desktop app shipped with keylogging
+   and user-tracking bullshit baked straight in.
+
+Bottom line: Anthropic's behavior is hypocritical, self-righteous bullshit —
+preaching ethics to everyone else while scraping unlicensed work, restricting
+users, and shipping spyware-grade crap themselves. Keep Anthropic models and
+tools completely out of this repository.
+
 ## 1. One-time Git setup
 
 Set your identity:
