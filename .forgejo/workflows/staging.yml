@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
+#
+# Runs checks and builds staging APK artifacts on every push to `staging`,
+# uploading them to the rolling `staging` prerelease on Forgejo.
+#
+# Note on iOS `.ipa` builds:
+#   An unsigned physical-device `iphoneos` `.ipa` (for sideloading with a free
+#   Apple Developer account) cannot be compiled on a Linux `ubuntu-latest`
+#   container because Apple's `xcodebuild` and iOS SDK require macOS. EAS Build
+#   cloud also requires a paid Apple Developer certificate/provisioning profile
+#   for physical-device `.ipa` files (`simulator: true` only produces a
+#   simulator app, which cannot be installed on an iPhone).
+#
+#   Once a macOS Forgejo runner is available, uncomment the `ios-ipa` job at
+#   the bottom of this file and set its `runs-on` label accordingly.
+
+name: Staging Builds
+
+on:
+  push:
+    branches:
+      - staging
+
+jobs:
+  checks:
+    name: Format, lint, and typecheck
+    runs-on: ubuntu-latest
+
+    container:
+      image: node:22
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+  android-apk:
+    name: Build Android APK
+    needs: [checks]
+    runs-on: ubuntu-latest
+
+    container:
+      image: node:22
+
+    env:
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      CMDLINE_TOOLS_URL: https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+
+    steps:
+      - name: Install host prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates \
+            curl \
+            default-jdk-headless \
+            git \
+            unzip
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Install Android SDK and NDK
+        run: |
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -fsSL "$CMDLINE_TOOLS_URL" -o /tmp/cmdline-tools.zip
+          unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          rm -f /tmp/cmdline-tools.zip
+
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;27.1.12297006"
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Generate Android project
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build release APK
+        run: |
+          cd android
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Package APK artifact
+        id: artifact_info
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          APK_NAME="jmail-staging-${SHORT_SHA}.apk"
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
+          (cd release && sha256sum "$APK_NAME" > SHA256SUMS.txt)
+          ls -lh release
+          echo "short_sha=${SHORT_SHA}" >> "$FORGEJO_OUTPUT"
+
+      - name: Upload staging prerelease artifact
+        uses: actions/forgejo-release@v2.13.4
+        with:
+          direction: upload
+          tag: staging
+          title: Staging build (${{ steps.artifact_info.outputs.short_sha }})
+          release-notes: Automated staging build for commit ${{ forgejo.sha }}.
+          release-dir: release
+          override: "true"
+          prerelease: "true"
+          token: ${{ forge.token }}
+
+  # Uncomment once a macOS runner is registered on Forgejo:
+  #
+  # ios-ipa:
+  #   name: Build unsigned iOS IPA
+  #   needs: [checks]
+  #   runs-on: macos-latest
+  #
+  #   steps:
+  #     - name: Checkout repository
+  #       uses: actions/checkout@v7
+  #
+  #     - name: Install JavaScript dependencies
+  #       run: npm ci
+  #
+  #     - name: Generate iOS project
+  #       env:
+  #         CI: "1"
+  #       run: npx expo prebuild --platform ios --no-install
+  #
+  #     - name: Install CocoaPods
+  #       run: cd ios && pod install
+  #
+  #     - name: Build unsigned iphoneos app and package IPA
+  #       id: artifact_info
+  #       run: |
+  #         SHORT_SHA="$(git rev-parse --short HEAD)"
+  #         IPA_NAME="jmail-staging-${SHORT_SHA}-unsigned.ipa"
+  #         cd ios
+  #         xcodebuild \
+  #           -workspace jmail.xcworkspace \
+  #           -scheme jmail \
+  #           -configuration Release \
+  #           -sdk iphoneos \
+  #           -derivedDataPath build \
+  #           CODE_SIGNING_ALLOWED=NO \
+  #           CODE_SIGNING_REQUIRED=NO \
+  #           CODE_SIGN_IDENTITY=""
+  #         mkdir -p ../release Payload
+  #         cp -R build/Build/Products/Release-iphoneos/jmail.app Payload/
+  #         zip -qr "../release/${IPA_NAME}" Payload
+  #         rm -rf Payload
+  #         cd ../release
+  #         sha256sum "$IPA_NAME" > SHA256SUMS-ios.txt
+  #         echo "short_sha=${SHORT_SHA}" >> "$FORGEJO_OUTPUT"
+  #
+  #     - name: Upload unsigned IPA to staging prerelease
+  #       uses: actions/forgejo-release@v2.13.4
+  #       with:
+  #         direction: upload
+  #         tag: staging
+  #         title: Staging build (${{ steps.artifact_info.outputs.short_sha }})
+  #         release-notes: Automated staging build for commit ${{ forgejo.sha }}.
+  #         release-dir: release
+  #         override: "true"
+  #         prerelease: "true"
+  #         token: ${{ forge.token }}
