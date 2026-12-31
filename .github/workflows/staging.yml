@@ -140,37 +140,23 @@ jobs:
             - name: Install JavaScript dependencies
               run: npm ci
 
-            - name: Cache generated iOS project and CocoaPods
-              id: ios_project_cache
+            - name: Cache CocoaPods downloads
               uses: actions/cache@v4
               with:
-                  path: |
-                      ios
-                      !ios/build
-                      ~/Library/Caches/CocoaPods
-                  key: ios-project-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json', 'assets/**') }}
+                  path: ~/Library/Caches/CocoaPods
+                  key: cocoapods-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
                   restore-keys: |
-                      ios-project-${{ runner.os }}-
+                      cocoapods-${{ runner.os }}-
 
             - name: Generate iOS project
-              if: steps.ios_project_cache.outputs.cache-hit != 'true'
               env:
                   CI: "1"
               run: npx expo prebuild --platform ios --no-install
 
             - name: Install CocoaPods
-              if: steps.ios_project_cache.outputs.cache-hit != 'true'
               run: |
                   cd ios
                   pod install
-
-            - name: Cache Xcode DerivedData
-              uses: actions/cache@v4
-              with:
-                  path: ios/build
-                  key: ios-derived-data-${{ runner.os }}-${{ hashFiles('package-lock.json', 'app.json') }}
-                  restore-keys: |
-                      ios-derived-data-${{ runner.os }}-
 
             - name: Build unsigned iphoneos IPA
               run: |
