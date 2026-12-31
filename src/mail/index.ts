@@ -5,6 +5,10 @@
 
 export { colorizePlainTextEmail } from "./colorize";
 export type { ColorizedLine, ColorizedLineKind } from "./colorize";
+export { createTcpImapTransport } from "./imap";
+export { openLineSocket } from "./line-socket";
+export type { LineSocket } from "./line-socket";
+export { createTcpSmtpTransport } from "./smtp";
 export {
     createUnavailableImapTransport,
     createUnavailableSmtpTransport,

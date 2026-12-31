@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { createTcpImapTransport, createTcpSmtpTransport } from "@/src/mail";
 import {
     accountsAtom,
     hasValidationErrors,
@@ -115,14 +116,37 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
         setIsSaving(true);
 
         try {
+            const imapPort = Number.parseInt(imap.port.trim(), 10);
+            const smtpPort = Number.parseInt(smtp.port.trim(), 10);
+            const imapUsername = imap.username.trim();
+            const smtpUsername = useSameCredentials ? imapUsername : smtp.username.trim();
+            const smtpPassword = useSameCredentials ? imap.password : smtp.password;
+
+            const imapTransport = createTcpImapTransport();
+            await imapTransport.verifyConnection({
+                host: imap.host.trim(),
+                port: imapPort,
+                security: imap.security,
+                username: imapUsername,
+                password: imap.password,
+            });
+
+            const smtpTransport = createTcpSmtpTransport();
+            await smtpTransport.verifyConnection({
+                host: smtp.host.trim(),
+                port: smtpPort,
+                security: smtp.security,
+                username: smtpUsername,
+                password: smtpPassword,
+            });
+
             const savedAccount = await saveAccount(formValues);
             setAccounts((previous) => [...previous, savedAccount]);
 
             toast.show({
-                variant: "warning",
-                label: "Account saved locally",
-                description:
-                    "Live IMAP/SMTP verification requires a dev build (Expo Go lacks raw TCP/TLS sockets).",
+                variant: "success",
+                label: "Account added",
+                description: "Verified IMAP and SMTP credentials and saved your account.",
                 actionLabel: "Close",
                 onActionPress: ({ hide }) => {
                     hide();
@@ -134,11 +158,11 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             }
         } catch (error: unknown) {
             const details = error instanceof Error ? error.message : String(error);
-            logError("onboarding", "Failed to save mail account", details);
+            logError("onboarding", "Failed to verify or save mail account", details);
 
             toast.show({
                 variant: "danger",
-                label: "Could not save account",
+                label: "Could not add account",
                 description: details,
                 actionLabel: "Close",
                 onActionPress: ({ hide }) => {
@@ -283,7 +307,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             void handleAddAccountPress();
                         }}
                     >
-                        {isSaving ? "Saving..." : "Add account"}
+                        {isSaving ? "Verifying..." : "Add account"}
                     </Button>
                 </View>
             </KeyboardAvoidingView>
