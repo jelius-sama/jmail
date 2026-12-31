@@ -5,6 +5,84 @@
 
 export type MailSecurity = "ssl-tls" | "starttls" | "none";
 
+export type ImapSpecialUse = "inbox" | "sent" | "drafts" | "archive" | "spam" | "trash" | null;
+
+export interface ImapMailbox {
+    path: string;
+    displayName: string;
+    specialUse: ImapSpecialUse;
+    delimiter: string | null;
+    isSelectable: boolean;
+}
+
+export interface ImapFolderSyncState {
+    path: string;
+    uidValidity: number | null;
+    minCachedUid: number | null;
+    maxCachedUid: number | null;
+}
+
+export interface ImapMessageHeader {
+    uid: number;
+    messageId: string | null;
+    fromName: string | null;
+    fromAddress: string;
+    toAddresses: string;
+    subject: string;
+    snippet: string;
+    dateMs: number;
+    sizeBytes: number;
+    isSeen: boolean;
+    isFlagged: boolean;
+    isAnswered: boolean;
+    isDraft: boolean;
+    hasAttachmentHint: boolean;
+    inReplyTo: string | null;
+}
+
+export interface ImapMessageFlags {
+    uid: number;
+    isSeen: boolean;
+    isFlagged: boolean;
+    isAnswered: boolean;
+    isDraft: boolean;
+}
+
+export interface ImapFolderSyncResult {
+    mailbox: ImapMailbox;
+    uidValidity: number | null;
+    uidNext: number | null;
+    totalCount: number;
+    unreadCount: number;
+    syncedHeaders: boolean;
+    resetCache: boolean;
+    fetchedMessages: Array<ImapMessageHeader>;
+    flagUpdates: Array<ImapMessageFlags>;
+    reconciledMinUid: number | null;
+}
+
+export interface ImapSyncOptions {
+    initialLimit: number;
+    syncHeaders: boolean;
+}
+
+export interface ImapSyncAccountResult {
+    folders: Array<ImapFolderSyncResult>;
+}
+
+export interface ImapOlderMessagesResult {
+    uidValidity: number | null;
+    uidNext: number | null;
+    totalCount: number;
+    fetchedMessages: Array<ImapMessageHeader>;
+    hasMore: boolean;
+}
+
+export interface ImapFolderSearchResult {
+    matchingUids: Array<number>;
+    fetchedMessages: Array<ImapMessageHeader>;
+}
+
 export function inferMailSecurity(protocol: "IMAP" | "SMTP", port: number): MailSecurity {
     if (protocol === "IMAP") {
         if (port === 143) {
@@ -43,6 +121,24 @@ export interface MailServerEndpoint {
 
 export interface ImapTransport {
     verifyConnection: (endpoint: MailServerEndpoint) => Promise<void>;
+    syncAccount: (
+        endpoint: MailServerEndpoint,
+        folderStates: ReadonlyArray<ImapFolderSyncState>,
+        options: ImapSyncOptions,
+    ) => Promise<ImapSyncAccountResult>;
+    fetchOlderMessages: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        beforeUid: number | null,
+        limit: number,
+    ) => Promise<ImapOlderMessagesResult>;
+    searchFolder: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        criteria: string,
+        cachedUids: ReadonlySet<number>,
+        limit: number,
+    ) => Promise<ImapFolderSearchResult>;
 }
 
 export interface SmtpTransport {
@@ -61,6 +157,15 @@ export class TransportUnavailableError extends Error {
 export function createUnavailableImapTransport(): ImapTransport {
     return {
         verifyConnection(): Promise<void> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        syncAccount(): Promise<ImapSyncAccountResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        fetchOlderMessages(): Promise<ImapOlderMessagesResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        searchFolder(): Promise<ImapFolderSearchResult> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
     };

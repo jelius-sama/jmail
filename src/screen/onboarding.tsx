@@ -243,7 +243,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             if (canGoBack) {
                 navigation.reset({
                     index: 0,
-                    routes: [{ name: "home" }],
+                    routes: [{ name: "main" }],
                 });
             }
         } catch (error: unknown) {

@@ -5,15 +5,14 @@
 
 import { randomUUID } from "expo-crypto";
 import { deleteItemAsync, getItemAsync, setItemAsync } from "expo-secure-store";
-import { openDatabaseSync } from "expo-sqlite";
-import type { SQLiteDatabase } from "expo-sqlite";
 import { atom } from "jotai";
 
 import { inferMailSecurity } from "@/src/mail";
 import type { MailSecurity } from "@/src/mail";
-import { APP_DATABASE_NAME, logInfo } from "@/src/utils";
+import { getAppDatabase, logInfo } from "@/src/utils";
 import type { ServerFieldErrors, ServerFormState } from "@/src/views";
 
+import { deleteMailForAccount } from "./mail-store";
 import { DEFAULT_ACCOUNT_SETTINGS } from "./settings";
 
 export interface StoredAccount {
@@ -82,30 +81,6 @@ interface RawAccountRow {
     createdAt: number;
 }
 
-const CREATE_ACCOUNTS_TABLE_SQL = `
-CREATE TABLE IF NOT EXISTS accounts (
-    id TEXT PRIMARY KEY NOT NULL,
-    label TEXT NOT NULL,
-    email TEXT NOT NULL,
-    imap_host TEXT NOT NULL,
-    imap_port INTEGER NOT NULL,
-    imap_security TEXT NOT NULL,
-    imap_username TEXT NOT NULL,
-    smtp_host TEXT NOT NULL,
-    smtp_port INTEGER NOT NULL,
-    smtp_security TEXT NOT NULL,
-    smtp_use_same_credentials INTEGER NOT NULL,
-    smtp_username TEXT NOT NULL,
-    copy_to TEXT NOT NULL,
-    cache_headers INTEGER NOT NULL,
-    pgp_key_id TEXT,
-    pgp_auto_sign INTEGER NOT NULL,
-    pgp_attach_key INTEGER NOT NULL,
-    pgp_opportunistic_encrypt INTEGER NOT NULL,
-    created_at INTEGER NOT NULL
-);
-`;
-
 const SELECT_ACCOUNTS_SQL = `
 SELECT
     id,
@@ -159,20 +134,8 @@ const DELETE_ACCOUNT_SQL = "DELETE FROM accounts WHERE id = ?;";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-let accountsDb: SQLiteDatabase | null = null;
-
 function isMailSecurity(value: string): value is MailSecurity {
     return value === "ssl-tls" || value === "starttls" || value === "none";
-}
-
-function getAccountsDatabase(): SQLiteDatabase {
-    if (accountsDb === null) {
-        const db = openDatabaseSync(APP_DATABASE_NAME);
-        db.execSync(CREATE_ACCOUNTS_TABLE_SQL);
-        accountsDb = db;
-    }
-
-    return accountsDb;
 }
 
 function imapPasswordKey(accountId: string): string {
@@ -275,7 +238,7 @@ export function hasValidationErrors(errors: OnboardingValidationErrors): boolean
 }
 
 export function listAccounts(): Array<StoredAccount> {
-    const db = getAccountsDatabase();
+    const db = getAppDatabase();
     const rows = db.getAllSync<RawAccountRow>(SELECT_ACCOUNTS_SQL);
     return rows.map(mapAccountRow);
 }
@@ -307,7 +270,7 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         await setItemAsync(pgpPrivateKeyStorageKey(id), values.pgpPrivateKeyArmored);
     }
 
-    const db = getAccountsDatabase();
+    const db = getAppDatabase();
     db.runSync(
         INSERT_ACCOUNT_SQL,
         id,
@@ -393,8 +356,9 @@ export async function getAccountPgpPrivateKey(accountId: string): Promise<string
 }
 
 export async function deleteAccount(accountId: string): Promise<void> {
-    const db = getAccountsDatabase();
+    const db = getAppDatabase();
     db.runSync(DELETE_ACCOUNT_SQL, accountId);
+    deleteMailForAccount(accountId);
     await deleteItemAsync(imapPasswordKey(accountId));
     await deleteItemAsync(smtpPasswordKey(accountId));
     await deleteItemAsync(pgpPrivateKeyStorageKey(accountId));

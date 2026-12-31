@@ -3,8 +3,9 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
+
+import { getAppDatabase } from "./database";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -26,23 +27,10 @@ interface RawLogRow {
     details: string | null;
 }
 
-export const APP_DATABASE_NAME = "jmail.db";
 const MAX_LOG_ROWS = 5000;
 const MAX_LOG_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_QUERY_LIMIT = 200;
 const PRUNE_INTERVAL_WRITES = 50;
-
-const CREATE_LOGS_TABLE_SQL = `
-CREATE TABLE IF NOT EXISTS logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at INTEGER NOT NULL,
-    level TEXT NOT NULL,
-    scope TEXT NOT NULL,
-    message TEXT NOT NULL,
-    details TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_logs_created_at ON logs (created_at);
-`;
 
 const INSERT_LOG_SQL =
     "INSERT INTO logs (created_at, level, scope, message, details) VALUES (?, ?, ?, ?, ?);";
@@ -57,22 +45,22 @@ const SELECT_LOGS_SQL =
     "SELECT id, created_at AS createdAt, level, scope, message, details FROM logs ORDER BY id DESC LIMIT ?;";
 const CLEAR_LOGS_SQL = "DELETE FROM logs;";
 
-let logDatabase: SQLiteDatabase | null = null;
 let writesSincePrune = 0;
+let didInitialPrune = false;
 
 function isLogLevel(value: string): value is LogLevel {
     return value === "debug" || value === "info" || value === "warn" || value === "error";
 }
 
 function getLogDatabase(): SQLiteDatabase {
-    if (logDatabase === null) {
-        const db = openDatabaseSync(APP_DATABASE_NAME);
-        db.execSync(CREATE_LOGS_TABLE_SQL);
-        logDatabase = db;
+    const db = getAppDatabase();
+
+    if (!didInitialPrune) {
+        didInitialPrune = true;
         pruneLogs(db);
     }
 
-    return logDatabase;
+    return db;
 }
 
 function pruneLogs(db: SQLiteDatabase): void {
