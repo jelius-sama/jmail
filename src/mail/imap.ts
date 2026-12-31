@@ -14,11 +14,11 @@ function quoteImapString(value: string): string {
 
 const MAX_UNTAGGED_LINES = 512;
 
-async function readTaggedResponse(socket: LineSocket, tag: string): Promise<string> {
+async function readTaggedResponse(socket: LineSocket, tag: string, step: string): Promise<string> {
     const prefix = `${tag} `;
 
     for (let i = 0; i < MAX_UNTAGGED_LINES; i += 1) {
-        const line = await socket.readLine();
+        const line = await socket.readLine(step);
 
         if (line.startsWith(prefix)) {
             return line.slice(prefix.length);
@@ -52,7 +52,7 @@ export function createTcpImapTransport(): ImapTransport {
             }
 
             try {
-                const greeting = await socket.readLine();
+                const greeting = await socket.readLine("greeting");
 
                 if (!greeting.startsWith("* OK") && !greeting.startsWith("* PREAUTH")) {
                     throw new Error(`Unexpected IMAP greeting: ${greeting}`);
@@ -61,7 +61,11 @@ export function createTcpImapTransport(): ImapTransport {
                 if (endpoint.security === "starttls") {
                     const startTlsTag = nextTag();
                     socket.sendLine(`${startTlsTag} STARTTLS`);
-                    const startTlsResponse = await readTaggedResponse(socket, startTlsTag);
+                    const startTlsResponse = await readTaggedResponse(
+                        socket,
+                        startTlsTag,
+                        "STARTTLS",
+                    );
                     assertImapOk(startTlsResponse, "STARTTLS");
                     await socket.upgradeToTls(endpoint.host);
                 }
@@ -70,7 +74,7 @@ export function createTcpImapTransport(): ImapTransport {
                 socket.sendLine(
                     `${loginTag} LOGIN ${quoteImapString(endpoint.username)} ${quoteImapString(endpoint.password)}`,
                 );
-                const loginResponse = await readTaggedResponse(socket, loginTag);
+                const loginResponse = await readTaggedResponse(socket, loginTag, "LOGIN");
                 assertImapOk(loginResponse, "LOGIN");
 
                 const logoutTag = nextTag();
