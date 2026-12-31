@@ -210,6 +210,137 @@ function hasWorkingTextDecoder(): boolean {
     }
 }
 
+function isPolyfillBlobPart(value: unknown): boolean {
+    return (
+        value instanceof ArrayBuffer ||
+        ArrayBuffer.isView(value) ||
+        value instanceof InMemoryArrayBufferBlob
+    );
+}
+
+function concatBlobParts(parts: ReadonlyArray<unknown>): Uint8Array {
+    const byteChunks: Array<Uint8Array> = [];
+    let totalLength = 0;
+
+    for (const part of parts) {
+        let chunk: Uint8Array;
+
+        if (typeof part === "string") {
+            chunk = encodeUtf8(part);
+        } else if (part instanceof InMemoryArrayBufferBlob) {
+            chunk = part.getBytes();
+        } else if (part instanceof Uint8Array) {
+            chunk = part;
+        } else if (ArrayBuffer.isView(part)) {
+            chunk = new Uint8Array(part.buffer, part.byteOffset, part.byteLength);
+        } else if (part instanceof ArrayBuffer) {
+            chunk = new Uint8Array(part);
+        } else {
+            chunk = encodeUtf8(String(part));
+        }
+
+        byteChunks.push(chunk);
+        totalLength += chunk.byteLength;
+    }
+
+    const merged = new Uint8Array(totalLength);
+    let offset = 0;
+
+    for (const chunk of byteChunks) {
+        merged.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    return merged;
+}
+
+interface MinimalBlobOptions {
+    type: string | undefined;
+}
+
+class InMemoryArrayBufferBlob {
+    public readonly size: number;
+    public readonly type: string;
+    private readonly data: Uint8Array;
+
+    public constructor(parts: ReadonlyArray<unknown>, options: MinimalBlobOptions | undefined) {
+        this.data = concatBlobParts(parts);
+        this.size = this.data.byteLength;
+        this.type = options !== undefined && options.type !== undefined ? options.type : "";
+    }
+
+    public getBytes(): Uint8Array {
+        return this.data;
+    }
+
+    public arrayBuffer(): Promise<ArrayBuffer> {
+        const copy = new Uint8Array(this.data.byteLength);
+        copy.set(this.data);
+        return Promise.resolve(copy.buffer);
+    }
+
+    public bytes(): Promise<Uint8Array> {
+        return Promise.resolve(new Uint8Array(this.data));
+    }
+
+    public text(): Promise<string> {
+        return Promise.resolve(decodeUtf8(this.data, false));
+    }
+
+    public slice(
+        start: number | undefined,
+        end: number | undefined,
+        contentType: string | undefined,
+    ): InMemoryArrayBufferBlob {
+        const s = start !== undefined ? start : 0;
+        const e = end !== undefined ? end : this.data.byteLength;
+        const sliced = this.data.slice(s, e);
+        return new InMemoryArrayBufferBlob([sliced], { type: contentType });
+    }
+}
+
+function installArrayBufferBlobPatch(scope: Record<string, unknown>): void {
+    const originalBlob = scope["Blob"];
+
+    if (typeof originalBlob !== "function") {
+        scope["Blob"] = InMemoryArrayBufferBlob;
+        return;
+    }
+
+    const marker = "__jmailPatchedBlob";
+
+    if ((originalBlob as unknown as Record<string, unknown>)[marker] === true) {
+        return;
+    }
+
+    const NativeBlob = originalBlob as {
+        new (
+            parts: ReadonlyArray<unknown> | undefined,
+            options: MinimalBlobOptions | undefined,
+        ): unknown;
+        prototype: object;
+    };
+
+    // React Native's built-in Blob throws when given ArrayBuffer or ArrayBufferView
+    // parts (used internally by postal-mime's ChunkWriter and PassThroughDecoder),
+    // and lacks Blob.prototype.arrayBuffer(). Route empty or binary/in-memory Blobs
+    // through an in-memory Blob while leaving other Blobs (FormData/fetch) on native.
+    function PatchedBlob(
+        parts: ReadonlyArray<unknown> | undefined,
+        options: MinimalBlobOptions | undefined,
+    ): unknown {
+        if (Array.isArray(parts) && (parts.length === 0 || parts.some(isPolyfillBlobPart))) {
+            return new InMemoryArrayBufferBlob(parts, options);
+        }
+
+        return new NativeBlob(parts, options);
+    }
+
+    (PatchedBlob as unknown as { prototype: object }).prototype = NativeBlob.prototype;
+    (PatchedBlob as unknown as Record<string, unknown>)[marker] = true;
+    scope["Blob"] = PatchedBlob;
+}
+
 export function installWebGlobals(): void {
     const scope = globalThis as unknown as Record<string, unknown>;
 
@@ -220,6 +351,8 @@ export function installWebGlobals(): void {
     if (!hasWorkingTextDecoder()) {
         scope["TextDecoder"] = PolyfillTextDecoder;
     }
+
+    installArrayBufferBlobPatch(scope);
 
     const existingCrypto = scope["crypto"];
 

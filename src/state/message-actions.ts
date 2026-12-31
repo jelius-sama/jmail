@@ -128,6 +128,28 @@ export async function archiveMessageAction(
     return archiveFolder.displayName;
 }
 
+export async function moveMessageToInboxAction(
+    account: StoredAccount,
+    folders: ReadonlyArray<StoredMailFolder>,
+    message: StoredMailMessage,
+    onCacheUpdated: (folders: Array<StoredMailFolder>, messages: Array<StoredMailMessage>) => void,
+): Promise<string> {
+    const inboxFolder = folders.find(
+        (folder) =>
+            folder.accountId === account.id &&
+            (folder.specialUse === "inbox" || folder.path.toUpperCase() === "INBOX"),
+    );
+    const inboxPath = inboxFolder !== undefined ? inboxFolder.path : "INBOX";
+    const inboxName = inboxFolder !== undefined ? inboxFolder.displayName : "Inbox";
+
+    const endpoint = await buildEndpoint(account);
+    const transport = createTcpImapTransport();
+    await transport.moveMessage(endpoint, message.folderPath, message.uid, inboxPath);
+    removeLocalMessage(account.id, message.folderPath, message.uid);
+    onCacheUpdated(listMailFolders(), listMailMessages());
+    return inboxName;
+}
+
 export async function deleteMessageAction(
     account: StoredAccount,
     folders: ReadonlyArray<StoredMailFolder>,

@@ -5,12 +5,15 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, SearchField, Spinner, useThemeColor } from "heroui-native";
+import { Button, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
+import type { BottomSheetRef } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 
+import { groupMessagesIntoThreads } from "@/src/mail";
+import type { MailThread } from "@/src/mail";
 import {
     accountsAtom,
     canLoadMoreForFilter,
@@ -23,9 +26,11 @@ import {
     searchServerForFilter,
     syncAllAccounts,
 } from "@/src/state";
-import type { StoredMailMessage } from "@/src/state";
-import { MessageRow } from "@/src/views";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
+import { MessageActionsSheet, MessageRow } from "@/src/views";
+import type { MessageQuickAction } from "@/src/views";
 
+import { runMessageQuickAction } from "./message-quick-action";
 import type { FoldersStackParamList } from "./types";
 
 type FolderMessagesScreenProps = NativeStackScreenProps<FoldersStackParamList, "folderMessages">;
@@ -35,7 +40,9 @@ export function FolderMessagesScreen({
     route,
 }: FolderMessagesScreenProps): ReactElement {
     const { filter, accountId } = route.params;
-    const listRef = useRef<FlatList<StoredMailMessage>>(null);
+    const { toast } = useToast();
+    const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
+    const actionSheetRef = useRef<BottomSheetRef | null>(null);
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
@@ -47,6 +54,7 @@ export function FolderMessagesScreen({
     const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
     const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+    const [actionMessage, setActionMessage] = useState<StoredMailMessage | null>(null);
     const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
@@ -69,8 +77,9 @@ export function FolderMessagesScreen({
         return map;
     }, [accounts]);
 
-    const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(messages, accountId, filter, searchQuery, serverMatchedIds);
+    const visibleThreads = useMemo<Array<MailThread<StoredMailMessage>>>(() => {
+        const filtered = filterMessages(messages, accountId, filter, searchQuery, serverMatchedIds);
+        return groupMessagesIntoThreads(filtered);
     }, [accountId, filter, messages, searchQuery, serverMatchedIds]);
 
     const hasMoreOlder = useMemo<boolean>(() => {
@@ -158,10 +167,36 @@ export function FolderMessagesScreen({
         });
     }
 
+    function handleCacheUpdated(
+        nextFolders: Array<StoredMailFolder>,
+        nextMessages: Array<StoredMailMessage>,
+    ): void {
+        setFolders(nextFolders);
+        setMessages(nextMessages);
+    }
+
     function handleMessagePress(message: StoredMailMessage): void {
         navigation.navigate("message", {
             messageId: message.id,
             subject: message.subject,
+        });
+    }
+
+    function handleMessageLongPress(message: StoredMailMessage): void {
+        setActionMessage(message);
+        requestAnimationFrame(() => {
+            if (actionSheetRef.current !== null) {
+                void actionSheetRef.current.present();
+            }
+        });
+    }
+
+    function handleQuickAction(action: MessageQuickAction, message: StoredMailMessage): void {
+        void runMessageQuickAction(action, message, {
+            accounts,
+            folders,
+            toast,
+            onCacheUpdated: handleCacheUpdated,
         });
     }
 
@@ -229,10 +264,10 @@ export function FolderMessagesScreen({
 
             <FlatList
                 ref={listRef}
-                data={visibleMessages}
-                keyExtractor={(item) => item.id}
+                data={visibleThreads}
+                keyExtractor={(item) => item.threadId}
                 contentContainerClassName={
-                    visibleMessages.length === 0 ? "flex-1 justify-center px-6 pb-8" : "pb-8"
+                    visibleThreads.length === 0 ? "flex-1 justify-center px-6 pb-8" : "pb-8"
                 }
                 onEndReachedThreshold={0.4}
                 onEndReached={handleLoadMore}
@@ -247,14 +282,19 @@ export function FolderMessagesScreen({
                     />
                 }
                 renderItem={({ item }) => {
-                    const color = accountColorById.get(item.accountId);
+                    const color = accountColorById.get(item.latestMessage.accountId);
                     const badgeColor = color !== undefined ? color : accent;
                     return (
                         <MessageRow
-                            message={item}
+                            message={item.latestMessage}
                             accountColor={badgeColor}
                             nowMs={referenceNowMs}
+                            threadCount={item.count}
+                            hasUnread={item.unreadCount > 0}
+                            hasFlagged={item.hasFlagged}
+                            hasAttachment={item.hasAttachmentHint}
                             onPress={handleMessagePress}
+                            onLongPress={handleMessageLongPress}
                         />
                     );
                 }}
@@ -307,6 +347,11 @@ export function FolderMessagesScreen({
                         ) : null}
                     </View>
                 }
+            />
+            <MessageActionsSheet
+                sheetRef={actionSheetRef}
+                message={actionMessage}
+                onAction={handleQuickAction}
             />
         </View>
     );
