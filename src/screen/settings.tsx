@@ -3,32 +3,34 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+import { useScrollToTop } from "@react-navigation/native";
 import { Button, Card, useToast } from "heroui-native";
 import { useAtom, useSetAtom } from "jotai";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { ScrollView, Text, View } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     accountsAtom,
-    DEFAULT_FOLDER_FILTER,
     deleteAccount,
     mailFoldersAtom,
     mailMessagesAtom,
     selectedAccountIdAtom,
-    selectedFolderFilterAtom,
 } from "@/src/state";
 import { logError } from "@/src/utils";
 import { ThemeSelector } from "@/src/views";
 
 export function SettingsScreen(): ReactElement {
     const insets = useSafeAreaInsets();
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    useScrollToTop(scrollRef);
+
     const [accounts, setAccounts] = useAtom(accountsAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
     const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
-    const setFolderFilter = useSetAtom(selectedFolderFilterAtom);
     const { toast } = useToast();
     const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
@@ -44,7 +46,6 @@ export function SettingsScreen(): ReactElement {
             setFolders([]);
             setMessages([]);
             setSelectedAccountId(null);
-            setFolderFilter(DEFAULT_FOLDER_FILTER);
 
             toast.show({
                 variant: "default",
@@ -82,6 +83,7 @@ export function SettingsScreen(): ReactElement {
 
     return (
         <ScrollView
+            ref={scrollRef}
             className="flex-1 bg-background"
             contentContainerClassName="gap-4 px-4 pb-8"
             style={{ paddingTop: headerTopPadding }}

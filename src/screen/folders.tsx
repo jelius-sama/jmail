@@ -4,28 +4,23 @@
  */
 
 import { Ionicons } from "@expo/vector-icons";
-import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import { useThemeColor } from "heroui-native";
-import { useAtomValue, useSetAtom } from "jotai";
-import { useMemo, useState } from "react";
+import { useScrollToTop } from "@react-navigation/native";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { Accordion, ListGroup, Separator, useThemeColor } from "heroui-native";
+import { useAtomValue } from "jotai";
+import { Fragment, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
+import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-    accountsAtom,
-    getAccountBadgeColor,
-    mailFoldersAtom,
-    mailMessagesAtom,
-    selectedAccountIdAtom,
-    selectedFolderFilterAtom,
-} from "@/src/state";
+import { accountsAtom, getAccountBadgeColor, mailFoldersAtom, mailMessagesAtom } from "@/src/state";
 import type { FolderFilter, StoredMailFolder } from "@/src/state";
 
-import type { MainTabParamList } from "./types";
+import type { FoldersStackParamList } from "./types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
-type FoldersScreenProps = BottomTabScreenProps<MainTabParamList, "folders">;
+type FoldersScreenProps = NativeStackScreenProps<FoldersStackParamList, "foldersList">;
 
 interface CombinedFolderRow {
     special: "inbox" | "starred" | "drafts" | "sent" | "archive" | "spam" | "trash";
@@ -73,11 +68,12 @@ function getMailboxIcon(folder: StoredMailFolder): IoniconName {
 
 export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    useScrollToTop(scrollRef);
+
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
-    const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
-    const setFolderFilter = useSetAtom(selectedFolderFilterAtom);
     const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
 
     const [accent, foreground, muted] = useThemeColor(["accent", "foreground", "muted"]);
@@ -127,16 +123,15 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
         return map;
     }, [folders]);
 
-    function openFilter(filter: FolderFilter, accountId: string | null): void {
-        setSelectedAccountId(accountId);
-        setFolderFilter(filter);
-        navigation.navigate("mail");
+    function openFolder(filter: FolderFilter, accountId: string | null, title: string): void {
+        navigation.navigate("folderMessages", { filter, accountId, title });
     }
 
     const headerTopPadding = Math.max(insets.top, 12);
 
     return (
         <ScrollView
+            ref={scrollRef}
             className="flex-1 bg-background"
             contentContainerClassName="gap-5 px-4 pb-8"
             style={{ paddingTop: headerTopPadding }}
@@ -148,140 +143,142 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
                 </Text>
             </View>
 
-            <View className="overflow-hidden rounded-2xl bg-surface">
+            <ListGroup variant="default">
                 {COMBINED_FOLDERS.map((row, index) => {
                     const count = combinedCounts.get(row.special);
                     const badgeCount = count !== undefined ? count : 0;
                     const isLast = index === COMBINED_FOLDERS.length - 1;
 
                     return (
-                        <Pressable
-                            key={row.special}
-                            className={
-                                isLast
-                                    ? "flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-secondary"
-                                    : "flex-row items-center gap-3 border-b border-border px-4 py-3.5 active:bg-surface-secondary"
-                            }
-                            onPress={() => {
-                                openFilter({ kind: "special", special: row.special }, null);
-                            }}
-                        >
-                            <Ionicons name={row.icon} size={20} color={foreground} />
-                            <View className="flex-1">
-                                <Text className="text-base font-medium text-foreground">
-                                    {row.label}
-                                </Text>
-                                <Text className="text-xs text-muted">Combined</Text>
-                            </View>
-                            {badgeCount > 0 ? (
-                                <Text className="text-sm font-semibold text-accent">
-                                    {String(badgeCount)}
-                                </Text>
-                            ) : null}
-                            <Ionicons name="chevron-forward" size={16} color={muted} />
-                        </Pressable>
+                        <Fragment key={row.special}>
+                            <ListGroup.Item
+                                onPress={() => {
+                                    openFolder(
+                                        { kind: "special", special: row.special },
+                                        null,
+                                        row.label,
+                                    );
+                                }}
+                            >
+                                <ListGroup.ItemPrefix>
+                                    <Ionicons name={row.icon} size={20} color={foreground} />
+                                </ListGroup.ItemPrefix>
+                                <ListGroup.ItemContent>
+                                    <ListGroup.ItemTitle>{row.label}</ListGroup.ItemTitle>
+                                    <ListGroup.ItemDescription>Combined</ListGroup.ItemDescription>
+                                </ListGroup.ItemContent>
+                                <ListGroup.ItemSuffix className="flex-row items-center gap-2">
+                                    {badgeCount > 0 ? (
+                                        <Text className="text-sm font-semibold text-accent">
+                                            {String(badgeCount)}
+                                        </Text>
+                                    ) : null}
+                                    <Ionicons name="chevron-forward" size={16} color={muted} />
+                                </ListGroup.ItemSuffix>
+                            </ListGroup.Item>
+                            {isLast ? null : <Separator />}
+                        </Fragment>
                     );
                 })}
-            </View>
+            </ListGroup>
 
-            <View className="overflow-hidden rounded-2xl bg-surface">
+            <Accordion
+                variant="surface"
+                selectionMode="single"
+                isCollapsible
+                value={expandedAccountId !== null ? expandedAccountId : undefined}
+                onValueChange={(value: string | undefined) => {
+                    setExpandedAccountId(value !== undefined ? value : null);
+                }}
+            >
                 {accounts.map((account, index) => {
                     const badgeColor = getAccountBadgeColor(index);
                     const accountFolders = foldersByAccount.get(account.id);
                     const resolvedFolders = accountFolders !== undefined ? accountFolders : [];
-                    const isExpanded = expandedAccountId === account.id;
-                    const isLastAccount = index === accounts.length - 1;
 
                     return (
-                        <View
-                            key={account.id}
-                            className={isLastAccount ? "" : "border-b border-border"}
-                        >
-                            <Pressable
-                                className="flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-secondary"
-                                onPress={() => {
-                                    setExpandedAccountId(isExpanded ? null : account.id);
-                                }}
-                            >
-                                <View
-                                    className="h-2.5 w-2.5 rounded-full"
-                                    style={{ backgroundColor: badgeColor }}
-                                />
-                                <View className="flex-1">
-                                    <Text className="text-base font-medium text-foreground">
-                                        {account.label} folders
-                                    </Text>
-                                    <Text className="text-xs text-muted">
-                                        {resolvedFolders.length === 0
-                                            ? "Sync to load mailboxes"
-                                            : `${String(resolvedFolders.length)} mailboxes`}
-                                    </Text>
+                        <Accordion.Item key={account.id} value={account.id}>
+                            <Accordion.Trigger className="px-4 py-3.5">
+                                <View className="flex-1 flex-row items-center gap-3">
+                                    <View
+                                        className="h-2.5 w-2.5 rounded-full"
+                                        style={{ backgroundColor: badgeColor }}
+                                    />
+                                    <View className="flex-1">
+                                        <Text className="text-base font-medium text-foreground">
+                                            {account.label} folders
+                                        </Text>
+                                        <Text className="text-xs text-muted">
+                                            {resolvedFolders.length === 0
+                                                ? "Sync to load mailboxes"
+                                                : `${String(resolvedFolders.length)} mailboxes`}
+                                        </Text>
+                                    </View>
                                 </View>
-                                <Ionicons
-                                    name={isExpanded ? "chevron-down" : "chevron-forward"}
-                                    size={16}
-                                    color={muted}
-                                />
-                            </Pressable>
-
-                            {isExpanded ? (
-                                <View className="border-t border-border bg-surface-secondary">
-                                    {resolvedFolders.length === 0 ? (
-                                        <View className="px-4 py-3">
-                                            <Text className="text-sm text-muted">
-                                                No mailboxes synced yet. Pull down on Mail to sync.
-                                            </Text>
-                                        </View>
-                                    ) : (
-                                        resolvedFolders.map((folder, folderIndex) => {
+                                <Accordion.Indicator iconProps={{ size: 16, color: muted }} />
+                            </Accordion.Trigger>
+                            <Accordion.Content className="px-0 pt-0 pb-2">
+                                {resolvedFolders.length === 0 ? (
+                                    <Text className="px-4 py-2 text-sm text-muted">
+                                        No mailboxes synced yet. Pull down on Mail to sync.
+                                    </Text>
+                                ) : (
+                                    <View className="gap-0">
+                                        {resolvedFolders.map((folder, folderIndex) => {
                                             const isLastFolder =
                                                 folderIndex === resolvedFolders.length - 1;
                                             return (
-                                                <Pressable
-                                                    key={folder.path}
-                                                    className={
-                                                        isLastFolder
-                                                            ? "flex-row items-center gap-3 px-5 py-3 active:bg-surface-tertiary"
-                                                            : "flex-row items-center gap-3 border-b border-border px-5 py-3 active:bg-surface-tertiary"
-                                                    }
-                                                    onPress={() => {
-                                                        openFilter(
-                                                            {
-                                                                kind: "mailbox",
-                                                                accountId: account.id,
-                                                                path: folder.path,
-                                                                label: folder.displayName,
-                                                            },
-                                                            account.id,
-                                                        );
-                                                    }}
-                                                >
-                                                    <Ionicons
-                                                        name={getMailboxIcon(folder)}
-                                                        size={18}
-                                                        color={accent}
-                                                    />
-                                                    <Text
-                                                        numberOfLines={1}
-                                                        className="flex-1 text-sm font-medium text-foreground"
+                                                <Fragment key={folder.path}>
+                                                    <Pressable
+                                                        className="flex-row items-center gap-3 px-5 py-3 active:bg-surface-secondary"
+                                                        onPress={() => {
+                                                            openFolder(
+                                                                {
+                                                                    kind: "mailbox",
+                                                                    accountId: account.id,
+                                                                    path: folder.path,
+                                                                    label: folder.displayName,
+                                                                },
+                                                                account.id,
+                                                                folder.displayName,
+                                                            );
+                                                        }}
                                                     >
-                                                        {folder.displayName}
-                                                    </Text>
-                                                    {folder.unreadCount > 0 ? (
-                                                        <Text className="text-xs font-semibold text-accent">
-                                                            {String(folder.unreadCount)}
+                                                        <Ionicons
+                                                            name={getMailboxIcon(folder)}
+                                                            size={18}
+                                                            color={accent}
+                                                        />
+                                                        <Text
+                                                            numberOfLines={1}
+                                                            className="flex-1 text-sm font-medium text-foreground"
+                                                        >
+                                                            {folder.displayName}
                                                         </Text>
-                                                    ) : null}
-                                                </Pressable>
+                                                        {folder.unreadCount > 0 ? (
+                                                            <Text className="text-xs font-semibold text-accent">
+                                                                {String(folder.unreadCount)}
+                                                            </Text>
+                                                        ) : null}
+                                                        <Ionicons
+                                                            name="chevron-forward"
+                                                            size={14}
+                                                            color={muted}
+                                                        />
+                                                    </Pressable>
+                                                    {isLastFolder ? null : (
+                                                        <Separator className="mx-5" />
+                                                    )}
+                                                </Fragment>
                                             );
-                                        })
-                                    )}
-                                </View>
-                            ) : null}
-                        </View>
+                                        })}
+                                    </View>
+                                )}
+                            </Accordion.Content>
+                        </Accordion.Item>
                     );
                 })}
-            </View>
+            </Accordion>
         </ScrollView>
     );
 }

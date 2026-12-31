@@ -20,8 +20,14 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 
-import { FoldersScreen, HomeScreen, OnboardingScreen, SettingsScreen } from "@/src/screen";
-import type { MainTabParamList, RootStackParamList } from "@/src/screen";
+import {
+    FolderMessagesScreen,
+    FoldersScreen,
+    HomeScreen,
+    OnboardingScreen,
+    SettingsScreen,
+} from "@/src/screen";
+import type { FoldersStackParamList, MainTabParamList, RootStackParamList } from "@/src/screen";
 import {
     accountsAtom,
     hasAccountAtom,
@@ -37,6 +43,7 @@ Uniwind.setTheme("dark");
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
 
 function MailSyncController(): null {
     const accounts = useAtomValue(accountsAtom);
@@ -50,7 +57,7 @@ function MailSyncController(): null {
         }
 
         function runSync(): void {
-            void syncAllAccounts(accounts, {
+            void syncAllAccounts(accounts, "background", {
                 onStatusChange: setSyncStatus,
                 onCacheUpdated(nextFolders, nextMessages): void {
                     setFolders(nextFolders);
@@ -73,6 +80,40 @@ function MailSyncController(): null {
     }, [accounts, setFolders, setMessages, setSyncStatus]);
 
     return null;
+}
+
+function FoldersNavigator(): ReactElement {
+    const [background, surface, foreground] = useThemeColor([
+        "background",
+        "surface",
+        "foreground",
+    ]);
+
+    return (
+        <FoldersStack.Navigator
+            initialRouteName="foldersList"
+            screenOptions={{
+                headerStyle: { backgroundColor: surface },
+                headerTintColor: foreground,
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: background },
+            }}
+        >
+            <FoldersStack.Screen
+                name="foldersList"
+                component={FoldersScreen}
+                options={{ headerShown: false }}
+            />
+            <FoldersStack.Screen
+                name="folderMessages"
+                component={FolderMessagesScreen}
+                options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackButtonDisplayMode: "minimal",
+                })}
+            />
+        </FoldersStack.Navigator>
+    );
 }
 
 function MainTabs(): ReactElement {
@@ -114,7 +155,7 @@ function MainTabs(): ReactElement {
             />
             <Tab.Screen
                 name="folders"
-                component={FoldersScreen}
+                component={FoldersNavigator}
                 options={{
                     title: "Folders",
                     tabBarIcon({ focused, color, size }) {
