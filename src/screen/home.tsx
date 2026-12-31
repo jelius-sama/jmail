@@ -29,8 +29,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                 <Card.Header>
                     <Card.Title>All inboxes</Card.Title>
                     <Card.Description>
-                        {accountSummary}. Active theme: {activeThemeLabel}. Live IMAP/SMTP sync
-                        requires a development build with raw TCP/TLS sockets.
+                        {accountSummary}. Active theme: {activeThemeLabel}.
                     </Card.Description>
                 </Card.Header>
                 <Card.Footer className="gap-2 pt-3">
