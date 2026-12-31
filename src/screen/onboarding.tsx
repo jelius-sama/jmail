@@ -95,7 +95,6 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             className="flex-1 bg-background"
             style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
         >
-            <View className="h-1 w-full bg-accent" />
             <KeyboardAvoidingView
                 className="flex-1"
                 behavior={Platform.OS === "ios" ? "padding" : "height"}
