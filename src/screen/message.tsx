@@ -5,7 +5,16 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, Card, Chip, Separator, Spinner, useThemeColor, useToast } from "heroui-native";
+import {
+    Button,
+    Card,
+    Chip,
+    Input,
+    Separator,
+    Spinner,
+    useThemeColor,
+    useToast,
+} from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
@@ -19,10 +28,11 @@ import {
     findThreadMessagesForId,
     isPgpControlAttachment,
 } from "@/src/mail";
-import type { PgpVerificationResult } from "@/src/mail";
+import type { ParsedEmailContent, PgpDecryptStatus, PgpVerificationResult } from "@/src/mail";
 import {
     accountsAtom,
     archiveMessageAction,
+    decryptMessageAction,
     deleteMessageAction,
     getAccountBadgeColor,
     loadMessageBody,
@@ -131,6 +141,8 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     const cardOffsetsRef = useRef<Map<string, number>>(new Map());
     const inFlightBodyIdsRef = useRef<Set<string>>(new Set());
     const inFlightPgpIdsRef = useRef<Set<string>>(new Set());
+    const inFlightDecryptIdsRef = useRef<Set<string>>(new Set());
+    const autoDecryptAttemptedRef = useRef<Set<string>>(new Set());
     const autoMarkedSeenRef = useRef<Set<string>>(new Set());
     const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const mountedRef = useRef<boolean>(true);
@@ -166,6 +178,18 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         () => new Map<string, StoredWkdKey>(),
     );
     const [manualWkdIds, setManualWkdIds] = useState<ReadonlySet<string>>(() => new Set<string>());
+    const [decryptedBodyById, setDecryptedBodyById] = useState<
+        ReadonlyMap<string, ParsedEmailContent>
+    >(() => new Map<string, ParsedEmailContent>());
+    const [decryptStatusById, setDecryptStatusById] = useState<
+        ReadonlyMap<string, { status: PgpDecryptStatus; errorMessage: string | null }>
+    >(() => new Map<string, { status: PgpDecryptStatus; errorMessage: string | null }>());
+    const [decryptingIds, setDecryptingIds] = useState<ReadonlySet<string>>(
+        () => new Set<string>(),
+    );
+    const [passphraseById, setPassphraseById] = useState<ReadonlyMap<string, string>>(
+        () => new Map<string, string>(),
+    );
     const [isActionBusy, setIsActionBusy] = useState<boolean>(false);
     const [tooltipText, setTooltipText] = useState<string | null>(null);
 
@@ -424,6 +448,124 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         }
     }, [accountById, bodyById, errorById, expandedIds, handleCacheUpdated, threadMessages]);
 
+    // Automatically attempt PGP/MIME decryption once on load (unlocks unencrypted keys silently).
+    const attemptDecrypt = useCallback(
+        function runDecrypt(
+            entry: StoredMailMessage,
+            armoredMessage: string,
+            passphrase: string | null,
+            forceRefreshWkd: boolean,
+        ): void {
+            const accountEntry = accountById.get(entry.accountId);
+
+            if (accountEntry === undefined || inFlightDecryptIdsRef.current.has(entry.id)) {
+                return;
+            }
+
+            inFlightDecryptIdsRef.current.add(entry.id);
+            const targetId = entry.id;
+
+            void decryptMessageAction(
+                accountEntry.account,
+                entry,
+                armoredMessage,
+                passphrase,
+                forceRefreshWkd,
+            )
+                .then(function onDecryptResult(result): void {
+                    if (!mountedRef.current) {
+                        return;
+                    }
+
+                    setDecryptStatusById((prev) => {
+                        const next = new Map(prev);
+                        next.set(targetId, {
+                            status: result.status,
+                            errorMessage: result.errorMessage,
+                        });
+                        return next;
+                    });
+
+                    if (result.status === "decrypted" && result.content !== null) {
+                        const content = result.content;
+                        setDecryptedBodyById((prev) => {
+                            const next = new Map<string, ParsedEmailContent>(prev);
+                            next.set(targetId, content);
+                            return next;
+                        });
+
+                        if (content.htmlBody === null) {
+                            setRenderModeById((prev) => {
+                                const next = new Map<string, "html" | "plain">(prev);
+                                next.set(targetId, "plain");
+                                return next;
+                            });
+                        }
+
+                        if (result.verification !== null) {
+                            const verification = result.verification;
+                            setPgpById((prev) => {
+                                const next = new Map<string, PgpVerificationResult>(prev);
+                                next.set(targetId, verification);
+                                return next;
+                            });
+                        }
+                    }
+                })
+                .catch(function onDecryptError(error: unknown): void {
+                    if (!mountedRef.current) {
+                        return;
+                    }
+
+                    const details = error instanceof Error ? error.message : String(error);
+                    setDecryptStatusById((prev) => {
+                        const next = new Map(prev);
+                        next.set(targetId, { status: "error", errorMessage: details });
+                        return next;
+                    });
+                    logError("pgp", `Failed decrypting message ${targetId}`, details);
+                })
+                .finally(function onDecryptDone(): void {
+                    inFlightDecryptIdsRef.current.delete(targetId);
+
+                    if (mountedRef.current) {
+                        setDecryptingIds((prev) => {
+                            const next = new Set<string>(prev);
+                            next.delete(targetId);
+                            return next;
+                        });
+                    }
+                });
+        },
+        [accountById],
+    );
+
+    useEffect(() => {
+        for (const entry of threadMessages) {
+            const loadedBody = bodyById.get(entry.id);
+
+            if (loadedBody === undefined || decryptedBodyById.has(entry.id)) {
+                continue;
+            }
+
+            if (autoDecryptAttemptedRef.current.has(entry.id)) {
+                continue;
+            }
+
+            const encrypted = detectPgpEncryptedInMessage(
+                loadedBody.attachments,
+                loadedBody.textBody,
+            );
+
+            if (encrypted === null) {
+                continue;
+            }
+
+            autoDecryptAttemptedRef.current.add(entry.id);
+            attemptDecrypt(entry, encrypted.armoredMessage, null, false);
+        }
+    }, [attemptDecrypt, bodyById, decryptedBodyById, threadMessages]);
+
     // Automatically verify OpenPGP-signed bodies via WKD once loaded.
     useEffect(() => {
         for (const entry of threadMessages) {
@@ -545,11 +687,32 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         }
 
         const loadedBody = bodyById.get(entry.id);
+        const decryptedBody = decryptedBodyById.get(entry.id);
+        const encrypted =
+            loadedBody !== undefined
+                ? detectPgpEncryptedInMessage(loadedBody.attachments, loadedBody.textBody)
+                : null;
         setManualWkdIds((prev) => {
             const next = new Set<string>(prev);
             next.add(entry.id);
             return next;
         });
+
+        if (encrypted !== null && decryptedBody !== undefined) {
+            const storedPass = passphraseById.get(entry.id);
+            attemptDecrypt(
+                entry,
+                encrypted.armoredMessage,
+                storedPass !== undefined && storedPass.length > 0 ? storedPass : null,
+                true,
+            );
+            setManualWkdIds((prev) => {
+                const next = new Set<string>(prev);
+                next.delete(entry.id);
+                return next;
+            });
+            return;
+        }
 
         if (loadedBody !== undefined && loadedBody.pgpSigned !== null) {
             void verifyMessagePgpAction(entry.fromAddress, loadedBody.pgpSigned, true)
@@ -1005,6 +1168,9 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                     const showHeaders = expandedHeaderIds.has(entry.id);
                     const loadedBody = bodyById.get(entry.id);
                     const body = loadedBody !== undefined ? loadedBody : null;
+                    const decryptedEntry = decryptedBodyById.get(entry.id);
+                    const decryptedBody = decryptedEntry !== undefined ? decryptedEntry : null;
+                    const decryptState = decryptStatusById.get(entry.id);
                     const loadError = errorById.get(entry.id);
                     const bodyError = loadError !== undefined ? loadError : null;
                     const isLoadingBody =
@@ -1015,19 +1181,35 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                     const pgpVerification = pgpEntry !== undefined ? pgpEntry : null;
                     const wkdEntry = wkdById.get(entry.id);
                     const discoveredWkdKey = wkdEntry !== undefined ? wkdEntry : null;
-                    const isAutoCheckingPgp =
-                        body !== null && body.pgpSigned !== null && pgpVerification === null;
-                    const isCheckingPgp = manualWkdIds.has(entry.id) || isAutoCheckingPgp;
                     const pgpEncrypted =
                         body !== null
                             ? detectPgpEncryptedInMessage(body.attachments, body.textBody)
                             : null;
+                    const isDecrypted = decryptedBody !== null;
+                    const isDecrypting =
+                        decryptingIds.has(entry.id) ||
+                        (pgpEncrypted !== null && !isDecrypted && decryptState === undefined);
+                    const effectiveBody = decryptedBody !== null ? decryptedBody : body;
                     const visibleAttachments =
-                        body !== null
-                            ? body.attachments.filter((att) => !isPgpControlAttachment(att))
-                            : [];
+                        decryptedBody !== null
+                            ? decryptedBody.attachments
+                            : body !== null
+                              ? body.attachments.filter((att) => !isPgpControlAttachment(att))
+                              : [];
+                    const isAutoCheckingPgp =
+                        body !== null &&
+                        pgpEncrypted === null &&
+                        body.pgpSigned !== null &&
+                        pgpVerification === null;
+                    const isCheckingPgp =
+                        manualWkdIds.has(entry.id) || isAutoCheckingPgp || isDecrypting;
                     const hasBothFormats =
-                        body !== null && body.htmlBody !== null && body.textBody !== null;
+                        effectiveBody !== null &&
+                        effectiveBody.htmlBody !== null &&
+                        effectiveBody.textBody !== null;
+                    const passphraseValueEntry = passphraseById.get(entry.id);
+                    const passphraseValue =
+                        passphraseValueEntry !== undefined ? passphraseValueEntry : "";
                     const senderLabel =
                         entry.fromName !== null && entry.fromName.trim().length > 0
                             ? entry.fromName
@@ -1240,8 +1422,13 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
                                         {body !== null ? (
                                             <PgpStatusBanner
-                                                isSigned={body.pgpSigned !== null}
+                                                isSigned={
+                                                    body.pgpSigned !== null ||
+                                                    (decryptedBody !== null &&
+                                                        decryptedBody.pgpSigned !== null)
+                                                }
                                                 isEncrypted={pgpEncrypted !== null}
+                                                isDecrypted={isDecrypted}
                                                 isChecking={isCheckingPgp}
                                                 verification={pgpVerification}
                                                 discoveredWkdKey={discoveredWkdKey}
@@ -1339,64 +1526,146 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                     <Button.Label>Retry</Button.Label>
                                                 </Button>
                                             </View>
-                                        ) : body !== null ? (
+                                        ) : effectiveBody !== null ? (
                                             <View className="pt-1 pb-2">
-                                                {body.calendarEvent !== null && renderCalendar ? (
+                                                {effectiveBody.calendarEvent !== null &&
+                                                renderCalendar ? (
                                                     <CalendarInviteCard
-                                                        event={body.calendarEvent}
+                                                        event={effectiveBody.calendarEvent}
                                                     />
                                                 ) : null}
 
-                                                {renderMode === "html" && body.htmlBody !== null ? (
+                                                {pgpEncrypted !== null && !isDecrypted ? (
+                                                    <View className="mx-4 my-3 gap-3 rounded-2xl border border-border bg-surface p-4">
+                                                        <View className="flex-row items-center gap-2">
+                                                            <Ionicons
+                                                                name="lock-closed-outline"
+                                                                size={20}
+                                                                color={accent}
+                                                            />
+                                                            <Text className="flex-1 text-sm font-semibold text-foreground">
+                                                                {isDecrypting
+                                                                    ? "Decrypting message..."
+                                                                    : decryptState !== undefined &&
+                                                                        decryptState.status ===
+                                                                            "missing-key"
+                                                                      ? "Private key required"
+                                                                      : "Enter OpenPGP passphrase"}
+                                                            </Text>
+                                                        </View>
+
+                                                        {decryptState !== undefined &&
+                                                        decryptState.errorMessage !== null ? (
+                                                            <Text className="text-xs text-danger">
+                                                                {decryptState.errorMessage}
+                                                            </Text>
+                                                        ) : null}
+
+                                                        {decryptState !== undefined &&
+                                                        decryptState.status === "missing-key" ? (
+                                                            <Text className="text-xs text-muted">
+                                                                Import this account&apos;s OpenPGP
+                                                                private key to decrypt incoming
+                                                                PGP/MIME messages.
+                                                            </Text>
+                                                        ) : !isDecrypting ? (
+                                                            <View className="gap-2.5">
+                                                                <Input
+                                                                    placeholder="PGP key passphrase"
+                                                                    secureTextEntry
+                                                                    autoCapitalize="none"
+                                                                    autoCorrect={false}
+                                                                    value={passphraseValue}
+                                                                    onChangeText={(nextValue) => {
+                                                                        setPassphraseById(
+                                                                            (prev) => {
+                                                                                const next =
+                                                                                    new Map<
+                                                                                        string,
+                                                                                        string
+                                                                                    >(prev);
+                                                                                next.set(
+                                                                                    entry.id,
+                                                                                    nextValue,
+                                                                                );
+                                                                                return next;
+                                                                            },
+                                                                        );
+                                                                    }}
+                                                                />
+                                                                <Button
+                                                                    size="sm"
+                                                                    onPress={() => {
+                                                                        setDecryptingIds((prev) => {
+                                                                            const next =
+                                                                                new Set<string>(
+                                                                                    prev,
+                                                                                );
+                                                                            next.add(entry.id);
+                                                                            return next;
+                                                                        });
+                                                                        attemptDecrypt(
+                                                                            entry,
+                                                                            pgpEncrypted.armoredMessage,
+                                                                            passphraseValue.length >
+                                                                                0
+                                                                                ? passphraseValue
+                                                                                : null,
+                                                                            false,
+                                                                        );
+                                                                    }}
+                                                                >
+                                                                    <Ionicons
+                                                                        name="lock-open-outline"
+                                                                        size={16}
+                                                                        color={accentForeground}
+                                                                    />
+                                                                    <Button.Label>
+                                                                        Decrypt
+                                                                    </Button.Label>
+                                                                </Button>
+                                                            </View>
+                                                        ) : (
+                                                            <Spinner size="sm" color={accent} />
+                                                        )}
+                                                    </View>
+                                                ) : renderMode === "html" &&
+                                                  effectiveBody.htmlBody !== null ? (
                                                     <HtmlEmailBody
-                                                        html={body.htmlBody}
-                                                        hasRemoteImages={body.hasRemoteImages}
-                                                        inlineCidDataUrls={body.inlineCidDataUrls}
+                                                        html={effectiveBody.htmlBody}
+                                                        hasRemoteImages={
+                                                            effectiveBody.hasRemoteImages
+                                                        }
+                                                        inlineCidDataUrls={
+                                                            effectiveBody.inlineCidDataUrls
+                                                        }
                                                     />
-                                                ) : body.textBody !== null ? (
+                                                ) : effectiveBody.textBody !== null ? (
                                                     <ColorizedEmailBody
-                                                        body={body.textBody}
+                                                        body={effectiveBody.textBody}
                                                         colorize={colorizePlain}
                                                     />
-                                                ) : pgpEncrypted !== null ? (
-                                                    <View className="mx-4 my-4 items-center gap-2 rounded-2xl border border-border bg-surface px-5 py-6">
-                                                        <Ionicons
-                                                            name="lock-closed-outline"
-                                                            size={26}
-                                                            color={accent}
-                                                        />
-                                                        <Text className="text-center text-sm font-semibold text-foreground">
-                                                            Encrypted content
-                                                        </Text>
-                                                        <Text className="text-center text-xs text-muted">
-                                                            The body, attachments, and any signature
-                                                            are inside the OpenPGP ciphertext below.
-                                                            Decryption requires WebCrypto
-                                                            (crypto.subtle), which Hermes does not
-                                                            support yet.
-                                                        </Text>
-                                                    </View>
                                                 ) : (
                                                     <Text className="px-4 py-6 text-sm text-muted">
                                                         This message has no displayable body.
                                                     </Text>
                                                 )}
 
-                                                {body.deliveryStatus !== null ? (
+                                                {effectiveBody.deliveryStatus !== null ? (
                                                     <Card className="mx-4 my-2">
                                                         <Card.Header>
                                                             <Card.Title>Delivery status</Card.Title>
                                                         </Card.Header>
                                                         <Card.Body className="pt-2">
                                                             <ColorizedEmailBody
-                                                                body={body.deliveryStatus}
+                                                                body={effectiveBody.deliveryStatus}
                                                                 colorize={colorizeDsn}
                                                             />
                                                         </Card.Body>
                                                     </Card>
                                                 ) : null}
 
-                                                {body.rfc822Summary !== null ? (
+                                                {effectiveBody.rfc822Summary !== null ? (
                                                     <Card className="mx-4 my-2">
                                                         <Card.Header>
                                                             <Card.Title>
@@ -1405,7 +1674,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                                         </Card.Header>
                                                         <Card.Body className="pt-2">
                                                             <ColorizedEmailBody
-                                                                body={body.rfc822Summary}
+                                                                body={effectiveBody.rfc822Summary}
                                                                 colorize={colorizeRfc822}
                                                             />
                                                         </Card.Body>

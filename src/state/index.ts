@@ -79,6 +79,7 @@ export {
 export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
 export {
     archiveMessageAction,
+    decryptMessageAction,
     deleteMessageAction,
     loadMessageBody,
     lookupSenderWkdKeyAction,
@@ -86,6 +87,7 @@ export {
     setMessageFlagsAction,
     verifyMessagePgpAction,
 } from "./message-actions";
+export type { DecryptedMessageResult } from "./message-actions";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,

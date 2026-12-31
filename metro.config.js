@@ -24,6 +24,10 @@ function resolveRequest(context, moduleName, platform) {
         };
     }
 
+    if (moduleName === "crypto" || moduleName === "node:crypto") {
+        return context.resolveRequest(context, "react-native-quick-crypto", platform);
+    }
+
     if (typeof defaultResolveRequest === "function") {
         return defaultResolveRequest(context, moduleName, platform);
     }
