@@ -7,7 +7,7 @@ import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const APP_DATABASE_NAME = "jmail.db";
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 interface Migration {
     version: number;
@@ -115,6 +115,38 @@ CREATE INDEX IF NOT EXISTS idx_mail_messages_date
     ON mail_messages (date_ms DESC);
 `;
 
+const V2_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS message_bodies (
+    message_id TEXT PRIMARY KEY NOT NULL,
+    text_body TEXT,
+    html_body TEXT,
+    snippet TEXT NOT NULL,
+    has_remote_images INTEGER NOT NULL,
+    attachments_json TEXT NOT NULL,
+    inline_cids_json TEXT NOT NULL,
+    calendar_json TEXT,
+    delivery_status TEXT,
+    rfc822_summary TEXT,
+    pgp_signed_json TEXT,
+    from_header TEXT NOT NULL,
+    to_header TEXT NOT NULL,
+    cc_header TEXT,
+    reply_to_header TEXT,
+    date_header TEXT,
+    fetched_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wkd_keys (
+    email TEXT PRIMARY KEY NOT NULL,
+    method TEXT NOT NULL,
+    url TEXT NOT NULL,
+    key_base64 TEXT NOT NULL,
+    fingerprint TEXT,
+    user_ids_json TEXT,
+    fetched_at INTEGER NOT NULL
+);
+`;
+
 // Add new schema changes by appending a migration with version = previous + 1
 // and bumping SCHEMA_VERSION to match.
 const MIGRATIONS: ReadonlyArray<Migration> = [
@@ -132,6 +164,12 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
                     "ALTER TABLE mail_folders ADD COLUMN oldest_reached INTEGER NOT NULL DEFAULT 0;",
                 );
             }
+        },
+    },
+    {
+        version: 2,
+        up(db: SQLiteDatabase): void {
+            db.execSync(V2_SCHEMA_SQL);
         },
     },
 ];

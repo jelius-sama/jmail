@@ -6,10 +6,16 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import type {
+    CalendarEvent,
+    ImapFlagPatch,
     ImapFolderSyncResult,
     ImapFolderSyncState,
     ImapMessageHeader,
     ImapSpecialUse,
+    ParsedAttachment,
+    ParsedEmailContent,
+    ParsedPgpSignatureInfo,
+    WkdLookupMethod,
 } from "@/src/mail";
 import { getAppDatabase } from "@/src/utils";
 
@@ -50,6 +56,36 @@ export interface StoredMailMessage {
     inReplyTo: string | null;
 }
 
+export interface StoredMessageBody {
+    messageId: string;
+    textBody: string | null;
+    htmlBody: string | null;
+    snippet: string;
+    hasRemoteImages: boolean;
+    attachments: Array<ParsedAttachment>;
+    inlineCidDataUrls: Record<string, string>;
+    calendarEvent: CalendarEvent | null;
+    deliveryStatus: string | null;
+    rfc822Summary: string | null;
+    pgpSigned: ParsedPgpSignatureInfo | null;
+    fromHeader: string;
+    toHeader: string;
+    ccHeader: string | null;
+    replyToHeader: string | null;
+    dateHeader: string | null;
+    fetchedAt: number;
+}
+
+export interface StoredWkdKey {
+    email: string;
+    method: WkdLookupMethod;
+    url: string;
+    keyBase64: string;
+    fingerprint: string | null;
+    userIds: Array<string>;
+    fetchedAt: number;
+}
+
 interface RawFolderRow {
     accountId: string;
     path: string;
@@ -85,6 +121,36 @@ interface RawMessageRow {
     isDraft: number;
     hasAttachmentHint: number;
     inReplyTo: string | null;
+}
+
+interface RawMessageBodyRow {
+    messageId: string;
+    textBody: string | null;
+    htmlBody: string | null;
+    snippet: string;
+    hasRemoteImages: number;
+    attachmentsJson: string;
+    inlineCidsJson: string;
+    calendarJson: string | null;
+    deliveryStatus: string | null;
+    rfc822Summary: string | null;
+    pgpSignedJson: string | null;
+    fromHeader: string;
+    toHeader: string;
+    ccHeader: string | null;
+    replyToHeader: string | null;
+    dateHeader: string | null;
+    fetchedAt: number;
+}
+
+interface RawWkdKeyRow {
+    email: string;
+    method: string;
+    url: string;
+    keyBase64: string;
+    fingerprint: string | null;
+    userIdsJson: string | null;
+    fetchedAt: number;
 }
 
 interface RawUidRangeRow {
@@ -233,6 +299,100 @@ SET
 WHERE account_id = ? AND path = ?;
 `;
 
+const SELECT_MESSAGE_BODY_SQL = `
+SELECT
+    message_id AS messageId,
+    text_body AS textBody,
+    html_body AS htmlBody,
+    snippet,
+    has_remote_images AS hasRemoteImages,
+    attachments_json AS attachmentsJson,
+    inline_cids_json AS inlineCidsJson,
+    calendar_json AS calendarJson,
+    delivery_status AS deliveryStatus,
+    rfc822_summary AS rfc822Summary,
+    pgp_signed_json AS pgpSignedJson,
+    from_header AS fromHeader,
+    to_header AS toHeader,
+    cc_header AS ccHeader,
+    reply_to_header AS replyToHeader,
+    date_header AS dateHeader,
+    fetched_at AS fetchedAt
+FROM message_bodies
+WHERE message_id = ?;
+`;
+
+const UPSERT_MESSAGE_BODY_SQL = `
+INSERT INTO message_bodies (
+    message_id,
+    text_body,
+    html_body,
+    snippet,
+    has_remote_images,
+    attachments_json,
+    inline_cids_json,
+    calendar_json,
+    delivery_status,
+    rfc822_summary,
+    pgp_signed_json,
+    from_header,
+    to_header,
+    cc_header,
+    reply_to_header,
+    date_header,
+    fetched_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(message_id) DO UPDATE SET
+    text_body = excluded.text_body,
+    html_body = excluded.html_body,
+    snippet = excluded.snippet,
+    has_remote_images = excluded.has_remote_images,
+    attachments_json = excluded.attachments_json,
+    inline_cids_json = excluded.inline_cids_json,
+    calendar_json = excluded.calendar_json,
+    delivery_status = excluded.delivery_status,
+    rfc822_summary = excluded.rfc822_summary,
+    pgp_signed_json = excluded.pgp_signed_json,
+    from_header = excluded.from_header,
+    to_header = excluded.to_header,
+    cc_header = excluded.cc_header,
+    reply_to_header = excluded.reply_to_header,
+    date_header = excluded.date_header,
+    fetched_at = excluded.fetched_at;
+`;
+
+const SELECT_WKD_KEY_SQL = `
+SELECT
+    email,
+    method,
+    url,
+    key_base64 AS keyBase64,
+    fingerprint,
+    user_ids_json AS userIdsJson,
+    fetched_at AS fetchedAt
+FROM wkd_keys
+WHERE email = ?;
+`;
+
+const UPSERT_WKD_KEY_SQL = `
+INSERT INTO wkd_keys (
+    email,
+    method,
+    url,
+    key_base64,
+    fingerprint,
+    user_ids_json,
+    fetched_at
+) VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(email) DO UPDATE SET
+    method = excluded.method,
+    url = excluded.url,
+    key_base64 = excluded.key_base64,
+    fingerprint = excluded.fingerprint,
+    user_ids_json = excluded.user_ids_json,
+    fetched_at = excluded.fetched_at;
+`;
+
 function getMailDatabase(): SQLiteDatabase {
     return getAppDatabase();
 }
@@ -288,6 +448,18 @@ function mapMessageRow(row: RawMessageRow): StoredMailMessage {
         hasAttachmentHint: row.hasAttachmentHint === 1,
         inReplyTo: row.inReplyTo,
     };
+}
+
+function safeJsonParse<T>(raw: string | null, fallback: T): T {
+    if (raw === null) {
+        return fallback;
+    }
+
+    try {
+        return JSON.parse(raw) as T;
+    } catch {
+        return fallback;
+    }
 }
 
 export function makeMessageId(accountId: string, folderPath: string, uid: number): string {
@@ -442,6 +614,176 @@ export function upsertFetchedMessages(
     });
 }
 
+export function getCachedMessageBody(messageId: string): StoredMessageBody | null {
+    const db = getMailDatabase();
+    const row = db.getFirstSync<RawMessageBodyRow>(SELECT_MESSAGE_BODY_SQL, messageId);
+
+    if (row === null) {
+        return null;
+    }
+
+    return {
+        messageId: row.messageId,
+        textBody: row.textBody,
+        htmlBody: row.htmlBody,
+        snippet: row.snippet,
+        hasRemoteImages: row.hasRemoteImages === 1,
+        attachments: safeJsonParse<Array<ParsedAttachment>>(row.attachmentsJson, []),
+        inlineCidDataUrls: safeJsonParse<Record<string, string>>(row.inlineCidsJson, {}),
+        calendarEvent: safeJsonParse<CalendarEvent | null>(row.calendarJson, null),
+        deliveryStatus: row.deliveryStatus,
+        rfc822Summary: row.rfc822Summary,
+        pgpSigned: safeJsonParse<ParsedPgpSignatureInfo | null>(row.pgpSignedJson, null),
+        fromHeader: row.fromHeader,
+        toHeader: row.toHeader,
+        ccHeader: row.ccHeader,
+        replyToHeader: row.replyToHeader,
+        dateHeader: row.dateHeader,
+        fetchedAt: row.fetchedAt,
+    };
+}
+
+export function saveCachedMessageBody(
+    messageId: string,
+    content: ParsedEmailContent,
+    fetchedAtMs: number,
+): StoredMessageBody {
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function writeBodyTransaction(): void {
+        db.runSync(
+            UPSERT_MESSAGE_BODY_SQL,
+            messageId,
+            content.textBody,
+            content.htmlBody,
+            content.snippet,
+            content.hasRemoteImages ? 1 : 0,
+            JSON.stringify(content.attachments),
+            JSON.stringify(content.inlineCidDataUrls),
+            content.calendarEvent !== null ? JSON.stringify(content.calendarEvent) : null,
+            content.deliveryStatus,
+            content.rfc822Summary,
+            content.pgpSigned !== null ? JSON.stringify(content.pgpSigned) : null,
+            content.fromHeader,
+            content.toHeader,
+            content.ccHeader,
+            content.replyToHeader,
+            content.dateHeader,
+            fetchedAtMs,
+        );
+
+        if (content.snippet.length > 0) {
+            db.runSync(
+                "UPDATE mail_messages SET snippet = ? WHERE id = ?;",
+                content.snippet,
+                messageId,
+            );
+        }
+    });
+
+    return {
+        messageId,
+        textBody: content.textBody,
+        htmlBody: content.htmlBody,
+        snippet: content.snippet,
+        hasRemoteImages: content.hasRemoteImages,
+        attachments: content.attachments,
+        inlineCidDataUrls: content.inlineCidDataUrls,
+        calendarEvent: content.calendarEvent,
+        deliveryStatus: content.deliveryStatus,
+        rfc822Summary: content.rfc822Summary,
+        pgpSigned: content.pgpSigned,
+        fromHeader: content.fromHeader,
+        toHeader: content.toHeader,
+        ccHeader: content.ccHeader,
+        replyToHeader: content.replyToHeader,
+        dateHeader: content.dateHeader,
+        fetchedAt: fetchedAtMs,
+    };
+}
+
+export function updateLocalMessageFlags(
+    accountId: string,
+    folderPath: string,
+    uid: number,
+    patch: ImapFlagPatch,
+): void {
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function patchFlags(): void {
+        if (patch.seen !== null) {
+            db.runSync(
+                "UPDATE mail_messages SET is_seen = ? WHERE account_id = ? AND folder_path = ? AND uid = ?;",
+                patch.seen ? 1 : 0,
+                accountId,
+                folderPath,
+                uid,
+            );
+        }
+
+        if (patch.flagged !== null) {
+            db.runSync(
+                "UPDATE mail_messages SET is_flagged = ? WHERE account_id = ? AND folder_path = ? AND uid = ?;",
+                patch.flagged ? 1 : 0,
+                accountId,
+                folderPath,
+                uid,
+            );
+        }
+    });
+}
+
+export function removeLocalMessage(accountId: string, folderPath: string, uid: number): void {
+    const db = getMailDatabase();
+    const id = makeMessageId(accountId, folderPath, uid);
+
+    db.withTransactionSync(function removeMessage(): void {
+        db.runSync("DELETE FROM message_bodies WHERE message_id = ?;", id);
+        db.runSync(
+            "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ? AND uid = ?;",
+            accountId,
+            folderPath,
+            uid,
+        );
+    });
+}
+
+export function getCachedWkdKey(email: string): StoredWkdKey | null {
+    const db = getMailDatabase();
+    const normalized = email.trim().toLowerCase();
+    const row = db.getFirstSync<RawWkdKeyRow>(SELECT_WKD_KEY_SQL, normalized);
+
+    if (row === null) {
+        return null;
+    }
+
+    const method: WkdLookupMethod = row.method === "advanced" ? "advanced" : "direct";
+
+    return {
+        email: row.email,
+        method,
+        url: row.url,
+        keyBase64: row.keyBase64,
+        fingerprint: row.fingerprint,
+        userIds: safeJsonParse<Array<string>>(row.userIdsJson, []),
+        fetchedAt: row.fetchedAt,
+    };
+}
+
+export function saveCachedWkdKey(entry: StoredWkdKey): void {
+    const db = getMailDatabase();
+    db.runSync(
+        UPSERT_WKD_KEY_SQL,
+        entry.email.trim().toLowerCase(),
+        entry.method,
+        entry.url,
+        entry.keyBase64,
+        entry.fingerprint,
+        JSON.stringify(entry.userIds),
+        entry.fetchedAt,
+    );
+}
+
 export function applyAccountSyncResults(
     accountId: string,
     results: ReadonlyArray<ImapFolderSyncResult>,
@@ -472,6 +814,11 @@ export function applyAccountSyncResults(
             );
 
             if (result.syncedHeaders && (result.resetCache || result.totalCount === 0)) {
+                db.runSync(
+                    "DELETE FROM message_bodies WHERE message_id IN (SELECT id FROM mail_messages WHERE account_id = ? AND folder_path = ?);",
+                    accountId,
+                    folderPath,
+                );
                 db.runSync(
                     "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ?;",
                     accountId,
@@ -520,6 +867,8 @@ export function applyAccountSyncResults(
 
                 for (const row of cachedRows) {
                     if (!liveUids.has(row.uid)) {
+                        const msgId = makeMessageId(accountId, folderPath, row.uid);
+                        db.runSync("DELETE FROM message_bodies WHERE message_id = ?;", msgId);
                         db.runSync(
                             "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ? AND uid = ?;",
                             accountId,
@@ -540,6 +889,11 @@ export function applyAccountSyncResults(
         for (const row of existingFolders) {
             if (!activePaths.has(row.path)) {
                 db.runSync(
+                    "DELETE FROM message_bodies WHERE message_id IN (SELECT id FROM mail_messages WHERE account_id = ? AND folder_path = ?);",
+                    accountId,
+                    row.path,
+                );
+                db.runSync(
                     "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ?;",
                     accountId,
                     row.path,
@@ -558,6 +912,10 @@ export function deleteMailForAccount(accountId: string): void {
     const db = getMailDatabase();
 
     db.withTransactionSync(function deleteAccountMail(): void {
+        db.runSync(
+            "DELETE FROM message_bodies WHERE message_id IN (SELECT id FROM mail_messages WHERE account_id = ?);",
+            accountId,
+        );
         db.runSync("DELETE FROM mail_messages WHERE account_id = ?;", accountId);
         db.runSync("DELETE FROM mail_folders WHERE account_id = ?;", accountId);
     });
