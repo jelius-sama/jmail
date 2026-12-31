@@ -91,8 +91,9 @@ defined in `src/state/settings.ts`:
 
 ## Platform, storage, and releases
 
-- **SQLite migrations:** add explicit schema versioning/migrations for
-  `jmail.db` as new tables and columns are introduced.
+- **SQLite migrations:** centralized versioned migrations (`PRAGMA user_version`,
+  starting at `SCHEMA_VERSION = 1` in `src/utils/database.ts`) are in place;
+  bump the version when adding new tables or columns.
 - **Notifications:** FOSS-friendly new-mail notifications on Android (no
   proprietary push requirement).
 - **Android release packaging:** release signing setup and optional multi-ABI

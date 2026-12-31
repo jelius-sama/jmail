@@ -3,7 +3,6 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 import type {
@@ -12,7 +11,7 @@ import type {
     ImapMessageHeader,
     ImapSpecialUse,
 } from "@/src/mail";
-import { APP_DATABASE_NAME } from "@/src/utils";
+import { getAppDatabase } from "@/src/utils";
 
 export interface StoredMailFolder {
     accountId: string;
@@ -94,55 +93,6 @@ interface RawUidRangeRow {
     minCachedUid: number | null;
     maxCachedUid: number | null;
 }
-
-interface TableInfoRow {
-    name: string;
-}
-
-const CREATE_MAIL_TABLES_SQL = `
-CREATE TABLE IF NOT EXISTS mail_folders (
-    account_id TEXT NOT NULL,
-    path TEXT NOT NULL,
-    display_name TEXT NOT NULL,
-    special_use TEXT,
-    delimiter TEXT,
-    is_selectable INTEGER NOT NULL,
-    uid_validity INTEGER,
-    uid_next INTEGER,
-    total_count INTEGER NOT NULL,
-    unread_count INTEGER NOT NULL,
-    oldest_reached INTEGER NOT NULL DEFAULT 0,
-    last_synced_at INTEGER,
-    PRIMARY KEY (account_id, path)
-);
-
-CREATE TABLE IF NOT EXISTS mail_messages (
-    id TEXT PRIMARY KEY NOT NULL,
-    account_id TEXT NOT NULL,
-    folder_path TEXT NOT NULL,
-    uid INTEGER NOT NULL,
-    message_id TEXT,
-    from_name TEXT,
-    from_address TEXT NOT NULL,
-    to_addresses TEXT NOT NULL,
-    subject TEXT NOT NULL,
-    snippet TEXT NOT NULL,
-    date_ms INTEGER NOT NULL,
-    size_bytes INTEGER NOT NULL,
-    is_seen INTEGER NOT NULL,
-    is_flagged INTEGER NOT NULL,
-    is_answered INTEGER NOT NULL,
-    is_draft INTEGER NOT NULL,
-    has_attachment_hint INTEGER NOT NULL,
-    in_reply_to TEXT,
-    UNIQUE (account_id, folder_path, uid)
-);
-
-CREATE INDEX IF NOT EXISTS idx_mail_messages_folder_date
-    ON mail_messages (account_id, folder_path, date_ms DESC);
-CREATE INDEX IF NOT EXISTS idx_mail_messages_date
-    ON mail_messages (date_ms DESC);
-`;
 
 const SELECT_FOLDERS_SQL = `
 SELECT
@@ -283,28 +233,8 @@ SET
 WHERE account_id = ? AND path = ?;
 `;
 
-let mailDb: SQLiteDatabase | null = null;
-
-function ensureFolderColumns(db: SQLiteDatabase): void {
-    const columns = db.getAllSync<TableInfoRow>("PRAGMA table_info(mail_folders);");
-    const hasOldestReached = columns.some((col) => col.name === "oldest_reached");
-
-    if (!hasOldestReached) {
-        db.execSync(
-            "ALTER TABLE mail_folders ADD COLUMN oldest_reached INTEGER NOT NULL DEFAULT 0;",
-        );
-    }
-}
-
 function getMailDatabase(): SQLiteDatabase {
-    if (mailDb === null) {
-        const db = openDatabaseSync(APP_DATABASE_NAME);
-        db.execSync(CREATE_MAIL_TABLES_SQL);
-        ensureFolderColumns(db);
-        mailDb = db;
-    }
-
-    return mailDb;
+    return getAppDatabase();
 }
 
 function isSpecialUse(value: string | null): value is ImapSpecialUse {
