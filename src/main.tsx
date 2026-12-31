@@ -24,10 +24,16 @@ import {
     FolderMessagesScreen,
     FoldersScreen,
     HomeScreen,
+    MessageScreen,
     OnboardingScreen,
     SettingsScreen,
 } from "@/src/screen";
-import type { FoldersStackParamList, MainTabParamList, RootStackParamList } from "@/src/screen";
+import type {
+    FoldersStackParamList,
+    MailStackParamList,
+    MainTabParamList,
+    RootStackParamList,
+} from "@/src/screen";
 import {
     accountsAtom,
     hasAccountAtom,
@@ -43,6 +49,7 @@ Uniwind.setTheme("dark");
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const MailStack = createNativeStackNavigator<MailStackParamList>();
 const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
 
 function MailSyncController(): null {
@@ -82,6 +89,40 @@ function MailSyncController(): null {
     return null;
 }
 
+function MailNavigator(): ReactElement {
+    const [background, surface, foreground] = useThemeColor([
+        "background",
+        "surface",
+        "foreground",
+    ]);
+
+    return (
+        <MailStack.Navigator
+            initialRouteName="mailList"
+            screenOptions={{
+                headerStyle: { backgroundColor: surface },
+                headerTintColor: foreground,
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: background },
+            }}
+        >
+            <MailStack.Screen
+                name="mailList"
+                component={HomeScreen}
+                options={{ headerShown: false }}
+            />
+            <MailStack.Screen
+                name="message"
+                component={MessageScreen}
+                options={{
+                    title: "",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+        </MailStack.Navigator>
+    );
+}
+
 function FoldersNavigator(): ReactElement {
     const [background, surface, foreground] = useThemeColor([
         "background",
@@ -112,6 +153,14 @@ function FoldersNavigator(): ReactElement {
                     headerBackButtonDisplayMode: "minimal",
                 })}
             />
+            <FoldersStack.Screen
+                name="message"
+                component={MessageScreen}
+                options={{
+                    title: "",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
         </FoldersStack.Navigator>
     );
 }
@@ -139,7 +188,7 @@ function MainTabs(): ReactElement {
         >
             <Tab.Screen
                 name="mail"
-                component={HomeScreen}
+                component={MailNavigator}
                 options={{
                     title: "Mail",
                     tabBarIcon({ focused, color, size }) {

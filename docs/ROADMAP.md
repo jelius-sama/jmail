@@ -37,17 +37,17 @@ defined in `src/state/settings.ts`:
 
 ## Message viewer
 
-- Fetch and parse full MIME message bodies (plain text, sanitized HTML, and
-  multipart attachments).
-- Populate and cache message `snippet` previews during sync so Inbox rows show a
-  body preview line alongside the subject.
-- Wire `src/mail/colorize.ts` to syntax-colorize git patches,
-  `message/delivery-status`, and `message/rfc822` parts.
-- Render `text/calendar` invites.
-- Attachment viewing, saving, and sharing.
-- Message actions synced back to IMAP: mark read/unread (`\Seen`), star/flag
-  (`\Flagged`), archive, move to folder, delete/expunge, reply, and forward.
-- OpenPGP signature verification status and encrypted message decryption.
+Implemented in the Message screen merge window (HTML/plain toggle with
+sandboxed CSP WebView & remote-image blocking, `text/calendar` cards,
+`src/mail/colorize.ts` git-patch colorizing, attachment saving/sharing,
+IMAP mark read/unread, star, archive, delete, and OpenPGP/WKD signature
+verification). Remaining follow-ups:
+
+- Populate `snippet` previews proactively during initial header sync (currently
+  populated when a message body is opened and cached).
+- Full decryption support for PGP-encrypted messages (using imported private
+  keys and passphrase unlock).
+- Wire **Reply** and **Forward** buttons to the Compose screen once built.
 
 ## Compose
 

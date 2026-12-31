@@ -32,11 +32,14 @@ import {
 import type { StoredMailMessage } from "@/src/state";
 import { MessageRow } from "@/src/views";
 
-import type { MainTabParamList, RootStackParamList } from "./types";
+import type { MailStackParamList, MainTabParamList, RootStackParamList } from "./types";
 
 type HomeScreenProps = CompositeScreenProps<
-    BottomTabScreenProps<MainTabParamList, "mail">,
-    NativeStackScreenProps<RootStackParamList>
+    NativeStackScreenProps<MailStackParamList, "mailList">,
+    CompositeScreenProps<
+        BottomTabScreenProps<MainTabParamList, "mail">,
+        NativeStackScreenProps<RootStackParamList>
+    >
 >;
 
 function formatSyncTime(timestampMs: number): string {
@@ -220,14 +223,9 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     }
 
     function handleMessagePress(message: StoredMailMessage): void {
-        toast.show({
-            variant: "default",
-            label: message.subject,
-            description: "Message viewer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+        navigation.navigate("message", {
+            messageId: message.id,
+            subject: message.subject,
         });
     }
 

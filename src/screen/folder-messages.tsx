@@ -5,7 +5,7 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
+import { Button, SearchField, Spinner, useThemeColor } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -30,10 +30,12 @@ import type { FoldersStackParamList } from "./types";
 
 type FolderMessagesScreenProps = NativeStackScreenProps<FoldersStackParamList, "folderMessages">;
 
-export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): ReactElement {
+export function FolderMessagesScreen({
+    navigation,
+    route,
+}: FolderMessagesScreenProps): ReactElement {
     const { filter, accountId } = route.params;
     const listRef = useRef<FlatList<StoredMailMessage>>(null);
-    const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
@@ -157,14 +159,9 @@ export function FolderMessagesScreen({ route }: FolderMessagesScreenProps): Reac
     }
 
     function handleMessagePress(message: StoredMailMessage): void {
-        toast.show({
-            variant: "default",
-            label: message.subject,
-            description: "Message viewer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+        navigation.navigate("message", {
+            messageId: message.id,
+            subject: message.subject,
         });
     }
 
