@@ -323,7 +323,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                             <Text className="text-3xl font-bold tracking-tight text-foreground">
                                 Welcome to jmail
                             </Text>
-                            <Text className="text-sm text-muted">
+                            <Text className="font-normal text-sm text-muted">
                                 Sign in to your mail server to get started.
                             </Text>
                         </View>

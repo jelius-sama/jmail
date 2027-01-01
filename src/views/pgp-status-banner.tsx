@@ -43,7 +43,7 @@ export default function PgpStatusBanner({
         return (
             <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5">
                 <Spinner size="sm" color={accent} />
-                <Text className="flex-1 text-xs text-muted">
+                <Text className="font-normal flex-1 text-xs text-muted">
                     {isEncrypted && !isDecrypted
                         ? "Decrypting OpenPGP message..."
                         : isSigned
@@ -63,7 +63,7 @@ export default function PgpStatusBanner({
                         OpenPGP encrypted message (PGP/MIME)
                     </Text>
                 </View>
-                <Text className="text-xs text-muted">
+                <Text className="font-normal text-xs text-muted">
                     Unlock your account&apos;s OpenPGP private key below to read and verify this
                     message.
                 </Text>
@@ -110,7 +110,9 @@ export default function PgpStatusBanner({
                             : "Invalid OpenPGP signature"}
                     </Text>
                     {verification.errorMessage !== null ? (
-                        <Text className="text-xs text-muted">{verification.errorMessage}</Text>
+                        <Text className="font-normal text-xs text-muted">
+                            {verification.errorMessage}
+                        </Text>
                     ) : null}
                 </View>
                 <Button size="sm" variant="secondary" onPress={onCheckWkd}>
@@ -131,7 +133,9 @@ export default function PgpStatusBanner({
                             : "Signature check failed"}
                     </Text>
                     {verification.errorMessage !== null ? (
-                        <Text className="text-xs text-muted">{verification.errorMessage}</Text>
+                        <Text className="font-normal text-xs text-muted">
+                            {verification.errorMessage}
+                        </Text>
                     ) : null}
                 </View>
                 <Button size="sm" variant="secondary" onPress={onCheckWkd}>
@@ -145,7 +149,7 @@ export default function PgpStatusBanner({
         return (
             <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5">
                 <Ionicons name="lock-closed" size={16} color={warning} />
-                <Text className="flex-1 text-xs text-foreground">
+                <Text className="font-normal flex-1 text-xs text-foreground">
                     Encrypted · Signed (no public key found via WKD).
                 </Text>
                 <Button size="sm" variant="secondary" onPress={onCheckWkd}>
@@ -170,7 +174,7 @@ export default function PgpStatusBanner({
         return (
             <View className="mx-4 mt-2 flex-row items-center gap-2.5 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5">
                 <Ionicons name="key-outline" size={16} color={warning} />
-                <Text className="flex-1 text-xs text-foreground">
+                <Text className="font-normal flex-1 text-xs text-foreground">
                     {verification !== null && verification.status === "no-key"
                         ? "Signed message — no public key found via WKD."
                         : "Message is OpenPGP signed."}
@@ -204,7 +208,7 @@ export default function PgpStatusBanner({
         <View className="mx-4 mt-2 flex-row items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2">
             <View className="flex-1 flex-row items-center gap-2">
                 <Ionicons name="lock-open-outline" size={15} color={muted} />
-                <Text className="text-xs text-muted">Unsigned message</Text>
+                <Text className="font-normal text-xs text-muted">Unsigned message</Text>
             </View>
             <Button size="sm" variant="ghost" onPress={onCheckWkd}>
                 <Button.Label>Check WKD</Button.Label>

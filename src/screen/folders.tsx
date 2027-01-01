@@ -149,7 +149,7 @@ export default function FoldersScreen({ navigation }: FoldersScreenProps): React
         >
             <View className="gap-1 pt-2">
                 <Text className="text-3xl font-bold text-foreground">Folders</Text>
-                <Text className="text-sm text-accent">
+                <Text className="font-normal text-sm text-accent">
                     {accounts.length === 1 ? accounts[0].label : "All accounts"}
                 </Text>
             </View>
@@ -219,7 +219,7 @@ export default function FoldersScreen({ navigation }: FoldersScreenProps): React
                                         <Text className="text-base font-medium text-foreground">
                                             {account.label} folders
                                         </Text>
-                                        <Text className="text-xs text-muted">
+                                        <Text className="font-normal text-xs text-muted">
                                             {resolvedFolders.length === 0
                                                 ? "Sync to load mailboxes"
                                                 : `${String(resolvedFolders.length)} mailboxes`}
@@ -230,7 +230,7 @@ export default function FoldersScreen({ navigation }: FoldersScreenProps): React
                             </Accordion.Trigger>
                             <Accordion.Content className="px-0 pt-0 pb-2">
                                 {resolvedFolders.length === 0 ? (
-                                    <Text className="px-4 py-2 text-sm text-muted">
+                                    <Text className="font-normal px-4 py-2 text-sm text-muted">
                                         No mailboxes synced yet. Pull down on Mail to sync.
                                     </Text>
                                 ) : (

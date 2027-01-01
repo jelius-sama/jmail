@@ -41,25 +41,31 @@ export default function CalendarInviteCard({ event }: CalendarInviteCardProps): 
                 {timeRange !== null ? (
                     <View className="flex-row items-center gap-2">
                         <Ionicons name="time-outline" size={15} color={muted} />
-                        <Text className="flex-1 text-sm text-foreground">{timeRange}</Text>
+                        <Text className="font-normal flex-1 text-sm text-foreground">
+                            {timeRange}
+                        </Text>
                     </View>
                 ) : null}
                 {event.location !== null ? (
                     <View className="flex-row items-center gap-2">
                         <Ionicons name="location-outline" size={15} color={muted} />
-                        <Text className="flex-1 text-sm text-foreground">{event.location}</Text>
+                        <Text className="font-normal flex-1 text-sm text-foreground">
+                            {event.location}
+                        </Text>
                     </View>
                 ) : null}
                 {event.organizer !== null ? (
                     <View className="flex-row items-center gap-2">
                         <Ionicons name="person-outline" size={15} color={muted} />
-                        <Text className="flex-1 text-sm text-muted">{event.organizer}</Text>
+                        <Text className="font-normal flex-1 text-sm text-muted">
+                            {event.organizer}
+                        </Text>
                     </View>
                 ) : null}
                 {event.attendeeCount > 0 ? (
                     <View className="flex-row items-center gap-2">
                         <Ionicons name="people-outline" size={15} color={muted} />
-                        <Text className="text-sm text-muted">
+                        <Text className="font-normal text-sm text-muted">
                             {event.attendeeCount === 1
                                 ? "1 attendee"
                                 : `${String(event.attendeeCount)} attendees`}
@@ -67,7 +73,7 @@ export default function CalendarInviteCard({ event }: CalendarInviteCardProps): 
                     </View>
                 ) : null}
                 {event.description !== null ? (
-                    <Text className="pt-1 text-sm text-muted">{event.description}</Text>
+                    <Text className="font-normal pt-1 text-sm text-muted">{event.description}</Text>
                 ) : null}
             </Card.Body>
         </Card>

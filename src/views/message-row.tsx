@@ -359,7 +359,7 @@ export default function MessageRow({
                             </View>
 
                             {message.snippet.length > 0 ? (
-                                <Text numberOfLines={1} className="text-xs text-muted">
+                                <Text numberOfLines={1} className="font-normal text-xs text-muted">
                                     {message.snippet}
                                 </Text>
                             ) : null}

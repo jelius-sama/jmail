@@ -312,10 +312,12 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                             {isSearchingServer ? (
                                 <>
                                     <Spinner size="sm" color={accent} />
-                                    <Text className="text-xs text-muted">Searching server...</Text>
+                                    <Text className="font-normal text-xs text-muted">
+                                        Searching server...
+                                    </Text>
                                 </>
                             ) : (
-                                <Text className="text-xs text-muted">
+                                <Text className="font-normal text-xs text-muted">
                                     Syntax: from:&quot;y&quot; to:&quot;x&quot; sub:&quot;z&quot;
                                     body:&quot;k&quot; is:unread
                                 </Text>
@@ -383,12 +385,12 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                 {isBackgroundSyncing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
                         <Spinner size="sm" color={accent} />
-                        <Text className="text-xs text-muted">Syncing mail...</Text>
+                        <Text className="font-normal text-xs text-muted">Syncing mail...</Text>
                     </View>
                 ) : syncStatus.errorMessage !== null && !isManualRefreshing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
                         <Ionicons name="alert-circle-outline" size={14} color={danger} />
-                        <Text numberOfLines={1} className="flex-1 text-xs text-danger">
+                        <Text numberOfLines={1} className="font-normal flex-1 text-xs text-danger">
                             {syncStatus.errorMessage}
                         </Text>
                         <Pressable
@@ -400,7 +402,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                         </Pressable>
                     </View>
                 ) : !isManualRefreshing && syncStatus.lastSyncedAt !== null ? (
-                    <Text className="text-xs text-muted">
+                    <Text className="font-normal text-xs text-muted">
                         Updated {formatSyncTime(syncStatus.lastSyncedAt)}
                     </Text>
                 ) : null}
@@ -446,7 +448,9 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                     isLoadingMore ? (
                         <View className="flex-row items-center justify-center gap-2 py-5">
                             <Spinner size="sm" color={accent} />
-                            <Text className="text-xs text-muted">Loading older messages...</Text>
+                            <Text className="font-normal text-xs text-muted">
+                                Loading older messages...
+                            </Text>
                         </View>
                     ) : undefined
                 }
@@ -472,7 +476,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                                   ? "Syncing your mailbox..."
                                   : "No messages yet"}
                         </Text>
-                        <Text className="text-center text-sm text-muted">
+                        <Text className="font-normal text-center text-sm text-muted">
                             {searchQuery.trim().length > 0
                                 ? "Press Search on the keyboard to check uncached messages on the server."
                                 : "Pull down to sync mail from your IMAP server."}

@@ -1,0 +1,10 @@
+{
+    "platforms": ["apple", "android"],
+    "apple": {
+        "modules": ["JmailNotificationsModule"],
+        "appDelegateSubscribers": ["JmailNotificationsAppDelegateSubscriber"]
+    },
+    "android": {
+        "modules": ["dev.jelius.jmail.notifications.JmailNotificationsModule"]
+    }
+}

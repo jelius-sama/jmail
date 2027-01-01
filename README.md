@@ -114,3 +114,7 @@ jmail is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version — the full text is in [LICENSE](LICENSE).
+
+The Inter faces in `assets/fonts` are bundled under the
+[SIL Open Font License](https://scripts.sil.org/OFL); their license travels
+beside them (`assets/fonts/LICENSE.txt`).

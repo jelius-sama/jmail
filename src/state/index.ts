@@ -129,9 +129,11 @@ export {
     clearNotifiedMessageIds,
     configureNotificationHandler,
     configureNotificationsAsync,
+    getInitialNotificationTarget,
     NEW_MAIL_CHANNEL_ID,
     notifyNewMessagesAsync,
     parseNotificationTarget,
+    subscribeNotificationTargets,
 } from "@/src/state/notifications";
 export type { NotificationMessageTarget } from "@/src/state/notifications";
 export {

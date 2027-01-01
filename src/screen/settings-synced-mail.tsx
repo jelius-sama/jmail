@@ -134,7 +134,9 @@ export default function SettingsSyncedMailScreen(): ReactElement {
                             <Text className="text-xl font-bold text-foreground">
                                 {stats.messageCount.toLocaleString()}
                             </Text>
-                            <Text className="text-center text-xs text-muted">Cached messages</Text>
+                            <Text className="font-normal text-center text-xs text-muted">
+                                Cached messages
+                            </Text>
                         </Card.Body>
                     </Card>
                     <Card className="flex-1">
@@ -142,7 +144,9 @@ export default function SettingsSyncedMailScreen(): ReactElement {
                             <Text className="text-xl font-bold text-foreground">
                                 {String(stats.folderCount)}
                             </Text>
-                            <Text className="text-center text-xs text-muted">Folders</Text>
+                            <Text className="font-normal text-center text-xs text-muted">
+                                Folders
+                            </Text>
                         </Card.Body>
                     </Card>
                     <Card className="flex-1">
@@ -150,11 +154,13 @@ export default function SettingsSyncedMailScreen(): ReactElement {
                             <Text className="text-xl font-bold text-foreground">
                                 {formatBytes(stats.estimatedBytes)}
                             </Text>
-                            <Text className="text-center text-xs text-muted">Storage used</Text>
+                            <Text className="font-normal text-center text-xs text-muted">
+                                Storage used
+                            </Text>
                         </Card.Body>
                     </Card>
                 </View>
-                <Text className="px-1 text-xs text-muted">
+                <Text className="font-normal px-1 text-xs text-muted">
                     {String(stats.bodyCount)} cached message bodies (estimated payload size).
                 </Text>
             </SettingsSection>

@@ -318,7 +318,7 @@ export default function SettingsOpenPgpKeysScreen(): ReactElement {
                                 <Text className="text-sm font-medium text-foreground">
                                     No OpenPGP keys imported
                                 </Text>
-                                <Text className="text-center text-xs text-muted">
+                                <Text className="font-normal text-center text-xs text-muted">
                                     Import a key file above or save a discovered key from Web Key
                                     Directory.
                                 </Text>
@@ -348,7 +348,7 @@ export default function SettingsOpenPgpKeysScreen(): ReactElement {
                                                     <Text className="text-base font-semibold text-foreground">
                                                         {primaryTitle}
                                                     </Text>
-                                                    <Text className="text-xs text-muted">
+                                                    <Text className="font-normal text-xs text-muted">
                                                         {secondaryUserId}
                                                     </Text>
                                                 </View>
@@ -376,7 +376,7 @@ export default function SettingsOpenPgpKeysScreen(): ReactElement {
                                             </View>
 
                                             <View className="gap-1 rounded-xl bg-surface-secondary px-3 py-2">
-                                                <Text className="text-xs text-muted">
+                                                <Text className="font-normal text-xs text-muted">
                                                     Fingerprint
                                                 </Text>
                                                 <Text className="font-mono text-xs text-foreground">
@@ -385,7 +385,7 @@ export default function SettingsOpenPgpKeysScreen(): ReactElement {
                                             </View>
 
                                             <View className="flex-row items-center justify-between gap-2">
-                                                <Text className="text-xs text-muted">
+                                                <Text className="font-normal text-xs text-muted">
                                                     {algoLabel} · {formatExpiry(keyItem.expiresAt)}
                                                 </Text>
                                                 <Ionicons

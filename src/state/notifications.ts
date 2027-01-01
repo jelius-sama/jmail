@@ -4,22 +4,21 @@
  */
 
 import {
-    AndroidImportance,
+    addNotificationResponseListener,
     clearLastNotificationResponse,
+    ensureChannel,
+    getLastNotificationResponse,
     getPermissionsAsync,
     requestPermissionsAsync,
-    scheduleNotificationAsync,
-    setNotificationChannelAsync,
-    setNotificationHandler,
-} from "expo-notifications";
-import type { NotificationResponse } from "expo-notifications";
-import { Platform } from "react-native";
-
+    showLocalNotificationAsync,
+} from "@/modules/jmail-notifications";
+import type { LocalNotificationResponse } from "@/modules/jmail-notifications";
 import type { StoredMailMessage } from "@/src/state/mail-store";
 import { sqliteStorage } from "@/src/state/storage";
 import { logError, logInfo, logWarn } from "@/src/utils";
 
 export const NEW_MAIL_CHANNEL_ID = "jmail-new-mail";
+const NEW_MAIL_ACCENT_COLOR = "#cba6f7";
 const NOTIFIED_IDS_STORAGE_KEY = "notified-message-ids";
 const MAX_TRACKED_NOTIFIED_IDS = 500;
 const MAX_INDIVIDUAL_NOTIFICATIONS = 3;
@@ -29,25 +28,28 @@ export interface NotificationMessageTarget {
     subject: string;
 }
 
-let handlerConfigured = false;
+let channelConfigured = false;
 let permissionsConfigured = false;
 
 export function configureNotificationHandler(): void {
-    if (handlerConfigured) {
+    if (channelConfigured) {
         return;
     }
 
-    handlerConfigured = true;
-    setNotificationHandler({
-        handleNotification() {
-            return Promise.resolve({
-                shouldPlaySound: true,
-                shouldSetBadge: true,
-                shouldShowBanner: true,
-                shouldShowList: true,
-            });
-        },
-    });
+    channelConfigured = true;
+
+    try {
+        ensureChannel({
+            channelId: NEW_MAIL_CHANNEL_ID,
+            name: "New mail",
+            description: "Alerts when new messages arrive in your inbox",
+            lightColorHex: NEW_MAIL_ACCENT_COLOR,
+        });
+    } catch (error: unknown) {
+        channelConfigured = false;
+        const details = error instanceof Error ? error.message : String(error);
+        logWarn("notifications", "Failed configuring local notification channel", details);
+    }
 }
 
 export async function configureNotificationsAsync(): Promise<void> {
@@ -60,16 +62,6 @@ export async function configureNotificationsAsync(): Promise<void> {
     permissionsConfigured = true;
 
     try {
-        if (Platform.OS === "android") {
-            await setNotificationChannelAsync(NEW_MAIL_CHANNEL_ID, {
-                name: "New mail",
-                description: "Alerts when new messages arrive in your inbox",
-                importance: AndroidImportance.HIGH,
-                vibrationPattern: [0, 200, 100, 200],
-                lightColor: "#cba6f7",
-            });
-        }
-
         const existing = await getPermissionsAsync();
 
         if (!existing.granted && existing.canAskAgain) {
@@ -184,37 +176,30 @@ export async function notifyNewMessagesAsync(
                 bodyParts.push(msg.snippet.trim());
             }
 
-            await scheduleNotificationAsync({
-                content: {
-                    title: sender,
-                    subtitle: accountLabel !== undefined ? accountLabel : undefined,
-                    body: bodyParts.join(" — "),
-                    sound: true,
-                    data: {
-                        messageId: msg.id,
-                        subject: msg.subject,
-                        accountId: msg.accountId,
-                    },
-                },
-                trigger: Platform.OS === "android" ? { channelId: NEW_MAIL_CHANNEL_ID } : null,
+            await showLocalNotificationAsync({
+                id: msg.id,
+                channelId: NEW_MAIL_CHANNEL_ID,
+                title: sender,
+                subtitle: accountLabel !== undefined ? accountLabel : null,
+                body: bodyParts.join(" — "),
+                messageId: msg.id,
+                subject: msg.subject,
+                accountId: msg.accountId,
             });
         }
 
         if (fresh.length > individualLimit) {
             const remaining = fresh.length - individualLimit;
             const latest = fresh[fresh.length - 1];
-            await scheduleNotificationAsync({
-                content: {
-                    title: `${String(remaining)} more new messages`,
-                    body: latest.subject,
-                    sound: true,
-                    data: {
-                        messageId: latest.id,
-                        subject: latest.subject,
-                        accountId: latest.accountId,
-                    },
-                },
-                trigger: Platform.OS === "android" ? { channelId: NEW_MAIL_CHANNEL_ID } : null,
+            await showLocalNotificationAsync({
+                id: `summary:${latest.id}`,
+                channelId: NEW_MAIL_CHANNEL_ID,
+                title: `${String(remaining)} more new messages`,
+                subtitle: null,
+                body: latest.subject,
+                messageId: latest.id,
+                subject: latest.subject,
+                accountId: latest.accountId,
             });
         }
 
@@ -225,31 +210,43 @@ export async function notifyNewMessagesAsync(
         );
     } catch (error: unknown) {
         const details = error instanceof Error ? error.message : String(error);
-        logError("notifications", "Failed scheduling local notification", details);
+        logError("notifications", "Failed dispatching local notification", details);
     }
 }
 
 export function parseNotificationTarget(
-    response: NotificationResponse,
+    response: LocalNotificationResponse,
 ): NotificationMessageTarget | null {
-    const rawData: unknown = response.notification.request.content.data;
-
-    if (typeof rawData !== "object" || rawData === null) {
-        return null;
-    }
-
-    const record = rawData as Record<string, unknown>;
-    const messageId = record["messageId"];
-    const subject = record["subject"];
-
-    if (typeof messageId !== "string" || messageId.length === 0) {
+    if (response.messageId.length === 0) {
         return null;
     }
 
     return {
-        messageId,
-        subject: typeof subject === "string" ? subject : "",
+        messageId: response.messageId,
+        subject: response.subject,
     };
+}
+
+export function getInitialNotificationTarget(): NotificationMessageTarget | null {
+    const response = getLastNotificationResponse();
+
+    if (response === null) {
+        return null;
+    }
+
+    return parseNotificationTarget(response);
+}
+
+export function subscribeNotificationTargets(
+    listener: (target: NotificationMessageTarget) => void,
+): { remove: () => void } {
+    return addNotificationResponseListener(function onResponse(response): void {
+        const target = parseNotificationTarget(response);
+
+        if (target !== null) {
+            listener(target);
+        }
+    });
 }
 
 export function clearHandledNotificationResponse(): void {

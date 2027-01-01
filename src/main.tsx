@@ -16,10 +16,6 @@ import {
 } from "@react-navigation/native";
 import type { NavigationState, Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import {
-    addNotificationResponseReceivedListener,
-    getLastNotificationResponse,
-} from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { HeroUINativeProvider, useThemeColor } from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
@@ -62,19 +58,20 @@ import {
     configureNotificationHandler,
     configureNotificationsAsync,
     getAccountCredentials,
+    getInitialNotificationTarget,
     hasAccountAtom,
     listPgpKeys,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
     migrateLegacyPgpKeysAsync,
-    parseNotificationTarget,
     pgpKeysAtom,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
     prefetchRecentMessageBodies,
     registerBackgroundSyncAsync,
     shouldRunAutoSync,
+    subscribeNotificationTargets,
     syncAllAccounts,
     themePreferenceAtom,
     unregisterBackgroundSyncAsync,
@@ -691,13 +688,7 @@ function AppNavigator(): ReactElement {
 
         handledColdStartRef.current = true;
 
-        const response = getLastNotificationResponse();
-
-        if (response === null) {
-            return;
-        }
-
-        const target = parseNotificationTarget(response);
+        const target = getInitialNotificationTarget();
 
         if (target === null) {
             return;
@@ -712,13 +703,7 @@ function AppNavigator(): ReactElement {
     }, [hasAccount, navigateToMessage]);
 
     useEffect(() => {
-        const sub = addNotificationResponseReceivedListener(function onTap(response): void {
-            const target = parseNotificationTarget(response);
-
-            if (target === null) {
-                return;
-            }
-
+        const sub = subscribeNotificationTargets(function onTap(target): void {
             if (navigationRef.isReady() && hasAccount) {
                 navigateToMessage(target, false);
                 clearHandledNotificationResponse();
@@ -756,6 +741,24 @@ function AppNavigator(): ReactElement {
                 text: foreground,
                 border,
                 notification: danger,
+            },
+            fonts: {
+                regular: {
+                    fontFamily: "Inter-Regular",
+                    fontWeight: "400",
+                },
+                medium: {
+                    fontFamily: "Inter-Regular",
+                    fontWeight: "400",
+                },
+                bold: {
+                    fontFamily: "Inter-Bold",
+                    fontWeight: "400",
+                },
+                heavy: {
+                    fontFamily: "Inter-Bold",
+                    fontWeight: "400",
+                },
             },
         };
     }, [accent, background, border, danger, foreground, isDark, surface]);
