@@ -5,7 +5,7 @@
 
 import { randomUUID } from "expo-crypto";
 
-import { encodeBytesToBase64 } from "./pgp";
+import { encodeBytesToBase64 } from "@/src/mail/pgp";
 
 export interface OutgoingAttachment {
     id: string;

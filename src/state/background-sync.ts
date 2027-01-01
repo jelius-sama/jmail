@@ -8,13 +8,13 @@ import * as TaskManager from "expo-task-manager";
 
 import { logError, logInfo, logWarn } from "@/src/utils";
 
-import { listAccounts } from "./account";
+import { listAccounts } from "@/src/state/account";
 import {
     PREFETCH_BACKGROUND_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
     prefetchRecentMessageBodies,
-} from "./mail-prefetch";
-import { syncAllAccounts } from "./mail-sync";
+} from "@/src/state/mail-prefetch";
+import { syncAllAccounts } from "@/src/state/mail-sync";
 
 export const BACKGROUND_SYNC_TASK_NAME = "jmail-background-mail-sync";
 const BACKGROUND_SYNC_MIN_INTERVAL_MINUTES = 15;

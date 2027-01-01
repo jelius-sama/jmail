@@ -141,7 +141,7 @@ function formatMessageTimestamp(dateMs: number, nowMs: number): string {
     });
 }
 
-export function MessageRow({
+export default function MessageRow({
     message,
     accountColor,
     nowMs,
@@ -420,5 +420,3 @@ export function MessageRow({
         </Menu>
     );
 }
-
-export default MessageRow;

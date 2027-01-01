@@ -12,7 +12,7 @@ export interface SettingsSectionProps {
     children: ReactNode;
 }
 
-export function SettingsSection({
+export default function SettingsSection({
     title,
     description,
     children,
@@ -29,5 +29,3 @@ export function SettingsSection({
         </View>
     );
 }
-
-export default SettingsSection;

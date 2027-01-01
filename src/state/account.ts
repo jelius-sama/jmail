@@ -12,8 +12,8 @@ import type { MailSecurity } from "@/src/mail";
 import { getAppDatabase, logInfo } from "@/src/utils";
 import type { ServerFieldErrors, ServerFormState } from "@/src/views";
 
-import { deleteMailForAccount } from "./mail-store";
-import { DEFAULT_ACCOUNT_SETTINGS } from "./settings";
+import { deleteMailForAccount } from "@/src/state/mail-store";
+import { DEFAULT_ACCOUNT_SETTINGS } from "@/src/state/settings";
 
 export interface StoredAccount {
     id: string;

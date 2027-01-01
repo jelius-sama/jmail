@@ -5,9 +5,9 @@
 
 import { logInfo } from "@/src/utils";
 
-import { openLineSocket } from "./line-socket";
-import type { LineSocket } from "./line-socket";
-import type { MailServerEndpoint, SmtpOutgoingMessage, SmtpTransport } from "./transport";
+import { openLineSocket } from "@/src/mail/line-socket";
+import type { LineSocket } from "@/src/mail/line-socket";
+import type { MailServerEndpoint, SmtpOutgoingMessage, SmtpTransport } from "@/src/mail/transport";
 
 interface SmtpReply {
     code: number;

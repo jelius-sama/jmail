@@ -15,10 +15,10 @@ import {
 import type { OutgoingAttachment } from "@/src/mail";
 import { getAppDatabase, logInfo, logWarn } from "@/src/utils";
 
-import { getAccountCredentials } from "./account";
-import type { StoredAccount } from "./account";
-import { removeLocalMessage, upsertFetchedMessages } from "./mail-store";
-import type { StoredMailFolder } from "./mail-store";
+import { getAccountCredentials } from "@/src/state/account";
+import type { StoredAccount } from "@/src/state/account";
+import { removeLocalMessage, upsertFetchedMessages } from "@/src/state/mail-store";
+import type { StoredMailFolder } from "@/src/state/mail-store";
 
 export type DraftMode = "new" | "reply" | "forward";
 export type DraftSigningOverride = "default" | "sign" | "none";

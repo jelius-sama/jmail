@@ -3,22 +3,22 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
-export { parseCalendarEvent } from "./calendar";
-export type { CalendarEvent } from "./calendar";
-export { colorizePlainTextEmail } from "./colorize";
-export type { ColorizedLine, ColorizedLineKind } from "./colorize";
+export { parseCalendarEvent } from "@/src/mail/calendar";
+export type { CalendarEvent } from "@/src/mail/calendar";
+export { colorizePlainTextEmail } from "@/src/mail/colorize";
+export type { ColorizedLine, ColorizedLineKind } from "@/src/mail/colorize";
 export {
     buildSandboxedEmailDocument,
     detectRemoteImagesInHtml,
     sanitizeEmailHtml,
     stripHtmlToPlainText,
-} from "./html-email";
-export type { HtmlEmailRenderOptions } from "./html-email";
-export { createTcpImapTransport } from "./imap";
-export { startImapIdleWatcher } from "./imap-idle";
-export type { ImapIdleCallbacks, ImapIdleHandle } from "./imap-idle";
-export { openLineSocket } from "./line-socket";
-export type { LineSocket } from "./line-socket";
+} from "@/src/mail/html-email";
+export type { HtmlEmailRenderOptions } from "@/src/mail/html-email";
+export { createTcpImapTransport } from "@/src/mail/imap";
+export { startImapIdleWatcher } from "@/src/mail/imap-idle";
+export type { ImapIdleCallbacks, ImapIdleHandle } from "@/src/mail/imap-idle";
+export { openLineSocket } from "@/src/mail/line-socket";
+export type { LineSocket } from "@/src/mail/line-socket";
 export {
     assembleRfc5322Message,
     buildMimeContentEntity,
@@ -30,27 +30,31 @@ export {
     wrapBase64,
     wrapPgpEncryptedEntity,
     wrapPgpSignedEntity,
-} from "./mime-builder";
-export type { BuiltMimeEntity, ComposeHeaderInput, OutgoingAttachment } from "./mime-builder";
+} from "@/src/mail/mime-builder";
+export type {
+    BuiltMimeEntity,
+    ComposeHeaderInput,
+    OutgoingAttachment,
+} from "@/src/mail/mime-builder";
 export {
     decodeMimeEncodedWords,
     hasAttachmentContentType,
     parseAddress,
     parseHeaderBlock,
     parseHeaderDate,
-} from "./mime-headers";
-export type { ParsedAddress } from "./mime-headers";
+} from "@/src/mail/mime-headers";
+export type { ParsedAddress } from "@/src/mail/mime-headers";
 export {
     detectPgpEncryptedInMessage,
     isPgpControlAttachment,
     parseFullEmailMessage,
-} from "./mime-parser";
+} from "@/src/mail/mime-parser";
 export type {
     DetectedPgpEncryption,
     ParsedAttachment,
     ParsedEmailContent,
     ParsedPgpSignatureInfo,
-} from "./mime-parser";
+} from "@/src/mail/mime-parser";
 export {
     decodeBase64ToUint8Array,
     decryptPgpEncryptedMessage,
@@ -63,7 +67,7 @@ export {
     signPgpMimeContent,
     verifyPgpSignedContent,
     verifyPrivateKeyPassphrase,
-} from "./pgp";
+} from "@/src/mail/pgp";
 export type {
     InspectedPgpKey,
     ParsedKeyDetails,
@@ -74,29 +78,29 @@ export type {
     PgpVerificationResult,
     PgpVerificationStatus,
     RecipientPublicKeyInput,
-} from "./pgp";
+} from "@/src/mail/pgp";
 export {
     buildImapSearchCriteria,
     hasActiveSearchTerms,
     matchesMailSearch,
     parseMailSearchQuery,
-} from "./search";
+} from "@/src/mail/search";
 export type {
     MailSearchField,
     MailSearchTerm,
     ParsedMailSearchQuery,
     SearchableMailMessage,
-} from "./search";
-export { createTcpSmtpTransport } from "./smtp";
-export { findThreadMessagesForId, groupMessagesIntoThreads } from "./threads";
-export type { MailThread, ThreadableMessage } from "./threads";
+} from "@/src/mail/search";
+export { createTcpSmtpTransport } from "@/src/mail/smtp";
+export { findThreadMessagesForId, groupMessagesIntoThreads } from "@/src/mail/threads";
+export type { MailThread, ThreadableMessage } from "@/src/mail/threads";
 export {
     createUnavailableImapTransport,
     createUnavailableSmtpTransport,
     formatMailSecurity,
     inferMailSecurity,
     TransportUnavailableError,
-} from "./transport";
+} from "@/src/mail/transport";
 export type {
     ImapAppendResult,
     ImapFlagPatch,
@@ -115,6 +119,11 @@ export type {
     MailServerEndpoint,
     SmtpOutgoingMessage,
     SmtpTransport,
-} from "./transport";
-export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "./wkd";
-export type { WkdLookupMethod, WkdLookupOptions, WkdLookupResult, WkdLookupUrls } from "./wkd";
+} from "@/src/mail/transport";
+export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "@/src/mail/wkd";
+export type {
+    WkdLookupMethod,
+    WkdLookupOptions,
+    WkdLookupResult,
+    WkdLookupUrls,
+} from "@/src/mail/wkd";

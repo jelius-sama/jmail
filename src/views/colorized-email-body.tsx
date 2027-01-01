@@ -66,7 +66,10 @@ function hasPatchContent(kinds: ReadonlyArray<ColorizedLineKind>): boolean {
     return false;
 }
 
-export function ColorizedEmailBody({ body, colorize }: ColorizedEmailBodyProps): ReactElement {
+export default function ColorizedEmailBody({
+    body,
+    colorize,
+}: ColorizedEmailBodyProps): ReactElement {
     const lines = useMemo<Array<ColorizedLine>>(() => {
         if (!colorize) {
             return body.split(/\r?\n/).map((text) => ({ text, kind: "plain" }));
@@ -99,5 +102,3 @@ export function ColorizedEmailBody({ body, colorize }: ColorizedEmailBodyProps):
 
     return content;
 }
-
-export default ColorizedEmailBody;

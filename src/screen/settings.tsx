@@ -29,7 +29,7 @@ import type { ThemePreference } from "@/src/state";
 import { logError } from "@/src/utils";
 import { SettingsSection } from "@/src/views";
 
-import type { SettingsStackParamList } from "./types";
+import type { SettingsStackParamList } from "@/src/screen/types";
 
 type SettingsScreenProps = NativeStackScreenProps<SettingsStackParamList, "settingsList">;
 
@@ -69,7 +69,7 @@ function formatKeysDescription(count: number): string {
     return `${String(count)} keys stored on this device`;
 }
 
-export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElement {
+export default function SettingsScreen({ navigation }: SettingsScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const scrollRef = useRef<ScrollViewInstance>(null);
     useScrollToTop(scrollRef);
@@ -347,5 +347,3 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
         </ScrollView>
     );
 }
-
-export default SettingsScreen;

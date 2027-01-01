@@ -52,7 +52,7 @@ function formatExpiry(expiresAt: number | null): string {
     return expiresAt < Date.now() ? `Expired ${formatted}` : `Expires ${formatted}`;
 }
 
-export function SettingsOpenPgpKeysScreen(): ReactElement {
+export default function SettingsOpenPgpKeysScreen(): ReactElement {
     const { toast } = useToast();
     const [keys, setKeys] = useAtom(pgpKeysAtom);
     const setAccounts = useSetAtom(accountsAtom);
@@ -509,5 +509,3 @@ export function SettingsOpenPgpKeysScreen(): ReactElement {
         </>
     );
 }
-
-export default SettingsOpenPgpKeysScreen;

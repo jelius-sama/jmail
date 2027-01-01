@@ -5,8 +5,8 @@
 
 import { atomWithStorage } from "jotai/utils";
 
-import { sqliteStorage } from "./storage";
-import type { SQLiteSyncStorage } from "./storage";
+import { sqliteStorage } from "@/src/state/storage";
+import type { SQLiteSyncStorage } from "@/src/state/storage";
 
 export type MimeFilterAction = "colorize" | "calendar" | "plain";
 

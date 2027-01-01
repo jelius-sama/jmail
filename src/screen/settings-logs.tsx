@@ -55,7 +55,7 @@ function formatTimestamp(timestampMs: number): string {
     });
 }
 
-export function SettingsLogsScreen(): ReactElement {
+export default function SettingsLogsScreen(): ReactElement {
     const { toast } = useToast();
     const [accent, foreground, muted] = useThemeColor(["accent", "foreground", "muted"]);
     const [selectedLevel, setSelectedLevel] = useState<LogLevel | null>(null);
@@ -295,5 +295,3 @@ export function SettingsLogsScreen(): ReactElement {
         </ScrollView>
     );
 }
-
-export default SettingsLogsScreen;

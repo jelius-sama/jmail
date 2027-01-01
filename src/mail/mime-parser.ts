@@ -6,10 +6,10 @@
 import PostalMime from "postal-mime";
 import type { Address, Attachment } from "postal-mime";
 
-import { parseCalendarEvent } from "./calendar";
-import type { CalendarEvent } from "./calendar";
-import { detectRemoteImagesInHtml, stripHtmlToPlainText } from "./html-email";
-import { decodeMimeEncodedWords } from "./mime-headers";
+import { parseCalendarEvent } from "@/src/mail/calendar";
+import type { CalendarEvent } from "@/src/mail/calendar";
+import { detectRemoteImagesInHtml, stripHtmlToPlainText } from "@/src/mail/html-email";
+import { decodeMimeEncodedWords } from "@/src/mail/mime-headers";
 
 export interface ParsedAttachment {
     id: string;

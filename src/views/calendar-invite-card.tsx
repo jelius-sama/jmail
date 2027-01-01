@@ -14,7 +14,7 @@ export interface CalendarInviteCardProps {
     event: CalendarEvent;
 }
 
-export function CalendarInviteCard({ event }: CalendarInviteCardProps): ReactElement {
+export default function CalendarInviteCard({ event }: CalendarInviteCardProps): ReactElement {
     const [accent, muted] = useThemeColor(["accent", "muted"]);
 
     const timeRange =
@@ -73,5 +73,3 @@ export function CalendarInviteCard({ event }: CalendarInviteCardProps): ReactEle
         </Card>
     );
 }
-
-export default CalendarInviteCard;

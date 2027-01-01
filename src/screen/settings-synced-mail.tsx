@@ -35,7 +35,7 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function SettingsSyncedMailScreen(): ReactElement {
+export default function SettingsSyncedMailScreen(): ReactElement {
     const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
     const [mailSettings, setMailSettings] = useAtom(mailSettingsAtom);
@@ -204,5 +204,3 @@ export function SettingsSyncedMailScreen(): ReactElement {
         </ScrollView>
     );
 }
-
-export default SettingsSyncedMailScreen;

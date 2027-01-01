@@ -63,7 +63,7 @@ function PaletteStrip({
     );
 }
 
-export function SettingsThemeScreen(): ReactElement {
+export default function SettingsThemeScreen(): ReactElement {
     const [preference, setPreference] = useAtom(themePreferenceAtom);
 
     function handleChange(nextValue: string): void {
@@ -119,5 +119,3 @@ export function SettingsThemeScreen(): ReactElement {
         </ScrollView>
     );
 }
-
-export default SettingsThemeScreen;

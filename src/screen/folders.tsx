@@ -23,7 +23,7 @@ import {
 } from "@/src/state";
 import type { FolderFilter, StoredMailFolder } from "@/src/state";
 
-import type { FoldersStackParamList } from "./types";
+import type { FoldersStackParamList } from "@/src/screen/types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 type FoldersScreenProps = NativeStackScreenProps<FoldersStackParamList, "foldersList">;
@@ -72,7 +72,7 @@ function getMailboxIcon(folder: StoredMailFolder): IoniconName {
     return "folder-outline";
 }
 
-export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement {
+export default function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const scrollRef = useRef<ScrollViewInstance>(null);
     useScrollToTop(scrollRef);
@@ -293,5 +293,3 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
         </ScrollView>
     );
 }
-
-export default FoldersScreen;

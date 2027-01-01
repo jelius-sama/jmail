@@ -14,8 +14,8 @@ import {
 } from "@/src/mail";
 import { logError, logInfo } from "@/src/utils";
 
-import { getAccountCredentials } from "./account";
-import type { StoredAccount } from "./account";
+import { getAccountCredentials } from "@/src/state/account";
+import type { StoredAccount } from "@/src/state/account";
 import {
     applyAccountSyncResults,
     applyFolderSyncResult,
@@ -28,8 +28,8 @@ import {
     makeMessageId,
     markFolderOldestReached,
     upsertFetchedMessages,
-} from "./mail-store";
-import type { StoredMailFolder, StoredMailMessage } from "./mail-store";
+} from "@/src/state/mail-store";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state/mail-store";
 
 export type FolderFilter =
     | {
