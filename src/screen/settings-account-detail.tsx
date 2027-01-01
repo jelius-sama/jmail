@@ -462,7 +462,7 @@ export default function SettingsAccountDetailScreen({
                 </SettingsSection>
 
                 {errorText !== null ? (
-                    <Text className="px-1 text-xs text-danger">{errorText}</Text>
+                    <Text className="font-normal px-1 text-xs text-danger">{errorText}</Text>
                 ) : null}
 
                 <View className="gap-3 pt-1">

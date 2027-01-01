@@ -107,10 +107,10 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
 
 - ~~**SQLite migrations:** centralized versioned migrations (`schema_meta` table,
   currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`).~~
-- ~~**Notifications:** FOSS-friendly local new-mail notifications via
-  `expo-notifications` (`enableRemoteNotifications: false`, no FCM/APNs),
-  in-memory `IMAP IDLE` background listening, and foreground/background/cold-
-  start tap routing.~~
+- ~~**Notifications:** FOSS-friendly local new-mail notifications via the
+  unified in-repo `modules/jmail-notifications` Expo module (Android + iOS,
+  zero Firebase/FCM/APNs), in-memory `IMAP IDLE` background listening, and
+  foreground/background/cold-start tap routing.~~
 - **Android `jmaild` background daemon (Expo Config Plugin):** add a dedicated
   config plugin (do not edit `android/` by hand) shipping a native Foreground
   Service (`startForeground()` with a low-priority ongoing notification,

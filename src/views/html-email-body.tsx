@@ -91,7 +91,7 @@ export default function HtmlEmailBody({
                 <View className="mx-4 mt-2 flex-row items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2">
                     <View className="flex-1 flex-row items-center gap-2">
                         <Ionicons name="shield-outline" size={16} color={warning} />
-                        <Text className="flex-1 text-xs text-muted">
+                        <Text className="font-normal flex-1 text-xs text-muted">
                             Remote images are blocked for privacy.
                         </Text>
                     </View>

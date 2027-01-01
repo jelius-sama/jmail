@@ -229,7 +229,7 @@ export default function SettingsLogsScreen(): ReactElement {
                     </Button>
                 </View>
 
-                <Text className="px-1 text-xs text-muted">
+                <Text className="font-normal px-1 text-xs text-muted">
                     {String(entries.length)} shown of {String(totalCount)} total · Retained up to 14
                     days / 5,000 rows
                 </Text>
@@ -243,7 +243,7 @@ export default function SettingsLogsScreen(): ReactElement {
                             <Text className="text-sm font-medium text-foreground">
                                 No matching logs
                             </Text>
-                            <Text className="text-center text-xs text-muted">
+                            <Text className="font-normal text-center text-xs text-muted">
                                 Pull down to refresh or choose another severity filter.
                             </Text>
                         </Card.Body>

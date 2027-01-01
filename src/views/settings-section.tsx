@@ -22,7 +22,7 @@ export default function SettingsSection({
             <View className="gap-0.5 px-1">
                 <Text className="text-xs font-semibold tracking-wide text-accent">{title}</Text>
                 {description !== null ? (
-                    <Text className="text-xs text-muted">{description}</Text>
+                    <Text className="font-normal text-xs text-muted">{description}</Text>
                 ) : null}
             </View>
             {children}

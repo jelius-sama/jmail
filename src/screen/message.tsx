@@ -136,7 +136,7 @@ function HeaderDetailRow({ label, value }: { label: string; value: string }): Re
     return (
         <View className="flex-row items-start gap-3">
             <Text className="w-20 text-xs font-semibold text-muted">{label}</Text>
-            <Text selectable className="flex-1 text-xs text-foreground">
+            <Text selectable className="font-normal flex-1 text-xs text-foreground">
                 {value}
             </Text>
         </View>
@@ -1415,21 +1415,27 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                                         color={warning}
                                                     />
                                                 ) : null}
-                                                <Text className="text-xs text-muted">
+                                                <Text className="font-normal text-xs text-muted">
                                                     {isExpanded
                                                         ? formatFullDate(entry.dateMs)
                                                         : formatCompactDate(entry.dateMs)}
                                                 </Text>
                                             </View>
                                         </View>
-                                        <Text numberOfLines={1} className="text-xs text-muted">
+                                        <Text
+                                            numberOfLines={1}
+                                            className="font-normal text-xs text-muted"
+                                        >
                                             To:{" "}
                                             {entry.toAddresses.length > 0
                                                 ? entry.toAddresses
                                                 : entryAccount.email}
                                         </Text>
                                         {!isExpanded ? (
-                                            <Text numberOfLines={2} className="text-xs text-muted">
+                                            <Text
+                                                numberOfLines={2}
+                                                className="font-normal text-xs text-muted"
+                                            >
                                                 {entry.snippet.length > 0
                                                     ? entry.snippet
                                                     : entry.subject}
@@ -1630,7 +1636,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                         {isLoadingBody ? (
                                             <View className="items-center gap-3 py-12">
                                                 <Spinner size="md" color={accent} />
-                                                <Text className="text-sm text-muted">
+                                                <Text className="font-normal text-sm text-muted">
                                                     Loading message...
                                                 </Text>
                                             </View>
@@ -1644,7 +1650,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                                 <Text className="text-center text-base font-semibold text-foreground">
                                                     Could not load message
                                                 </Text>
-                                                <Text className="text-center text-sm text-muted">
+                                                <Text className="font-normal text-center text-sm text-muted">
                                                     {bodyError}
                                                 </Text>
                                                 <Button
@@ -1694,7 +1700,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                                         decryptState.errorMessage !== null ? (
                                                             <Text
                                                                 selectable
-                                                                className="text-xs text-danger"
+                                                                className="font-normal text-xs text-danger"
                                                             >
                                                                 {decryptState.errorMessage}
                                                             </Text>
@@ -1702,7 +1708,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
 
                                                         {decryptState !== undefined &&
                                                         decryptState.status === "missing-key" ? (
-                                                            <Text className="text-xs text-muted">
+                                                            <Text className="font-normal text-xs text-muted">
                                                                 Import this account&apos;s OpenPGP
                                                                 private key to decrypt incoming
                                                                 PGP/MIME messages.
@@ -1733,7 +1739,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                                                     }}
                                                                 />
                                                                 <View className="flex-row items-center justify-between gap-3 py-0.5">
-                                                                    <Text className="flex-1 text-xs text-muted">
+                                                                    <Text className="font-normal flex-1 text-xs text-muted">
                                                                         Remember passphrase in
                                                                         device keystore
                                                                     </Text>
@@ -1800,7 +1806,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                                                         colorize={colorizePlain}
                                                     />
                                                 ) : (
-                                                    <Text className="px-4 py-6 text-sm text-muted">
+                                                    <Text className="font-normal px-4 py-6 text-sm text-muted">
                                                         This message has no displayable body.
                                                     </Text>
                                                 )}
@@ -1853,7 +1859,7 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                 {activeIsPreparingQuote ? (
                     <View className="flex-row items-center justify-center gap-2">
                         <Spinner size="sm" color={accent} />
-                        <Text className="text-xs text-muted">
+                        <Text className="font-normal text-xs text-muted">
                             {activeIsDecrypting
                                 ? "Waiting for message decryption..."
                                 : "Loading message..."}

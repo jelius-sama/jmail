@@ -412,10 +412,12 @@ export default function FolderMessagesScreen({
                             {isSearchingServer ? (
                                 <>
                                     <Spinner size="sm" color={accent} />
-                                    <Text className="text-xs text-muted">Searching server...</Text>
+                                    <Text className="font-normal text-xs text-muted">
+                                        Searching server...
+                                    </Text>
                                 </>
                             ) : (
-                                <Text className="text-xs text-muted">
+                                <Text className="font-normal text-xs text-muted">
                                     Syntax: from:&quot;y&quot; to:&quot;x&quot; sub:&quot;z&quot;
                                     body:&quot;k&quot; is:unread
                                 </Text>
@@ -427,13 +429,13 @@ export default function FolderMessagesScreen({
                 {isBackgroundSyncing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
                         <Spinner size="sm" color={accent} />
-                        <Text className="text-xs text-muted">Syncing mail...</Text>
+                        <Text className="font-normal text-xs text-muted">Syncing mail...</Text>
                     </View>
                 ) : (folderSyncError !== null || syncStatus.errorMessage !== null) &&
                   !isManualRefreshing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
                         <Ionicons name="alert-circle-outline" size={14} color={danger} />
-                        <Text numberOfLines={1} className="flex-1 text-xs text-danger">
+                        <Text numberOfLines={1} className="font-normal flex-1 text-xs text-danger">
                             {folderSyncError !== null ? folderSyncError : syncStatus.errorMessage}
                         </Text>
                         <Pressable
@@ -524,7 +526,7 @@ export default function FolderMessagesScreen({
                                                 </Text>
                                                 <Text
                                                     numberOfLines={1}
-                                                    className="text-xs text-muted"
+                                                    className="font-normal text-xs text-muted"
                                                 >
                                                     To: {recipientText} ·{" "}
                                                     {draft.remoteUid !== null ? "Synced" : "Local"}
@@ -532,7 +534,7 @@ export default function FolderMessagesScreen({
                                                 {snippetText.length > 0 ? (
                                                     <Text
                                                         numberOfLines={1}
-                                                        className="text-xs text-muted"
+                                                        className="font-normal text-xs text-muted"
                                                     >
                                                         {snippetText}
                                                     </Text>
@@ -561,7 +563,9 @@ export default function FolderMessagesScreen({
                     isLoadingMore ? (
                         <View className="flex-row items-center justify-center gap-2 py-5">
                             <Spinner size="sm" color={accent} />
-                            <Text className="text-xs text-muted">Loading older messages...</Text>
+                            <Text className="font-normal text-xs text-muted">
+                                Loading older messages...
+                            </Text>
                         </View>
                     ) : undefined
                 }
@@ -588,7 +592,7 @@ export default function FolderMessagesScreen({
                                       ? "Syncing your mailbox..."
                                       : "No cached messages"}
                             </Text>
-                            <Text className="text-center text-sm text-muted">
+                            <Text className="font-normal text-center text-sm text-muted">
                                 {searchQuery.trim().length > 0
                                     ? "Press Search on the keyboard to check uncached messages on the server."
                                     : "Pull down to refresh this folder from IMAP."}

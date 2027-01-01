@@ -17,6 +17,14 @@
 /* Not required starting from heroui-native 1.0.8: the library registers its own source */
 @source "./node_modules/heroui-native/lib";
 
+@theme {
+    --font-sans: "Inter-Regular";
+    --font-normal: "Inter-Regular";
+    --font-medium: "Inter-Regular";
+    --font-semibold: "Inter-Bold";
+    --font-bold: "Inter-Bold";
+}
+
 /*
  * Catppuccin theme overrides for HeroUI Native:
  *   - light: Catppuccin Latte (mauve accent)
