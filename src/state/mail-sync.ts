@@ -30,6 +30,7 @@ import {
     upsertFetchedMessages,
 } from "@/src/state/mail-store";
 import type { StoredMailFolder, StoredMailMessage } from "@/src/state/mail-store";
+import { notifyNewMessagesAsync } from "@/src/state/notifications";
 
 export type FolderFilter =
     | {
@@ -258,6 +259,11 @@ export function syncAllAccounts(
         });
 
         const errors: Array<string> = [];
+        const accountLabels = new Map<string, string>();
+
+        for (const account of accounts) {
+            accountLabels.set(account.id, account.label);
+        }
 
         for (const account of accounts) {
             try {
@@ -265,6 +271,25 @@ export function syncAllAccounts(
 
                 if (credentials === null) {
                     throw new Error(`Missing stored credentials for ${account.email}.`);
+                }
+
+                const existingMessages = listMailMessages();
+                const existingAccountIds = new Set<string>();
+                let hadExistingInboxCache = false;
+
+                for (const msg of existingMessages) {
+                    if (msg.accountId !== account.id) {
+                        continue;
+                    }
+
+                    existingAccountIds.add(msg.id);
+
+                    if (
+                        msg.folderSpecialUse === "inbox" ||
+                        msg.folderPath.toUpperCase() === "INBOX"
+                    ) {
+                        hadExistingInboxCache = true;
+                    }
                 }
 
                 const folderStates = getFolderSyncStates(account.id);
@@ -284,7 +309,18 @@ export function syncAllAccounts(
                 );
 
                 applyAccountSyncResults(account.id, result.folders, Date.now());
-                callbacks.onCacheUpdated(listMailFolders(), listMailMessages());
+                const updatedMessages = listMailMessages();
+                callbacks.onCacheUpdated(listMailFolders(), updatedMessages);
+
+                if (hadExistingInboxCache) {
+                    const newlyArrived = updatedMessages.filter(
+                        (msg) => msg.accountId === account.id && !existingAccountIds.has(msg.id),
+                    );
+
+                    if (newlyArrived.length > 0) {
+                        void notifyNewMessagesAsync(newlyArrived, accountLabels);
+                    }
+                }
 
                 logInfo(
                     "sync",

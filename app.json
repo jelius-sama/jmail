@@ -39,6 +39,13 @@
             ],
             "expo-sharing",
             "expo-background-task",
+            [
+                "expo-notifications",
+                {
+                    "color": "#cba6f7",
+                    "enableRemoteNotifications": false
+                }
+            ],
             "react-native-quick-crypto"
         ]
     }

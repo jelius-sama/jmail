@@ -125,6 +125,16 @@ export {
 } from "@/src/state/message-actions";
 export type { DecryptedMessageResult } from "@/src/state/message-actions";
 export {
+    clearHandledNotificationResponse,
+    clearNotifiedMessageIds,
+    configureNotificationHandler,
+    configureNotificationsAsync,
+    NEW_MAIL_CHANNEL_ID,
+    notifyNewMessagesAsync,
+    parseNotificationTarget,
+} from "@/src/state/notifications";
+export type { NotificationMessageTarget } from "@/src/state/notifications";
+export {
     clearStoredKeyPassphrase,
     deletePgpKey,
     getDecryptedPrivateKeyArmored,
