@@ -4,7 +4,11 @@
  */
 
 import { Ionicons } from "@expo/vector-icons";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useNavigation } from "@react-navigation/native";
+import type {
+    NativeStackNavigationProp,
+    NativeStackScreenProps,
+} from "@react-navigation/native-stack";
 import {
     Button,
     Card,
@@ -21,13 +25,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
-import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     detectPgpEncryptedInMessage,
     findThreadMessagesForId,
     isPgpControlAttachment,
+    stripHtmlToPlainText,
 } from "@/src/mail";
 import type { ParsedEmailContent, PgpDecryptStatus, PgpVerificationResult } from "@/src/mail";
 import {
@@ -35,7 +40,7 @@ import {
     archiveMessageAction,
     decryptMessageAction,
     deleteMessageAction,
-    getAccountBadgeColor,
+    getAccountDisplayColor,
     loadMessageBody,
     lookupSenderWkdKeyAction,
     mailFoldersAtom,
@@ -61,7 +66,7 @@ import {
     PgpStatusBanner,
 } from "@/src/views";
 
-import type { FoldersStackParamList, MailStackParamList } from "./types";
+import type { FoldersStackParamList, MailStackParamList, RootStackParamList } from "./types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -76,8 +81,6 @@ interface TopActionConfig {
     tooltip: string;
     color: string;
 }
-
-const EXPAND_TRANSITION = LinearTransition.springify().damping(22).stiffness(240);
 
 function getInitials(name: string | null, address: string): string {
     const source = name !== null && name.trim().length > 0 ? name.trim() : address.trim();
@@ -138,6 +141,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     const { messageId } = route.params;
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
+    const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     const scrollRef = useRef<ScrollViewInstance>(null);
     const cardOffsetsRef = useRef<Map<string, number>>(new Map());
     const inFlightBodyIdsRef = useRef<Set<string>>(new Set());
@@ -227,7 +231,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         const map = new Map<string, { account: StoredAccount; color: string }>();
 
         accounts.forEach((entry, index) => {
-            map.set(entry.id, { account: entry, color: getAccountBadgeColor(index) });
+            map.set(entry.id, { account: entry, color: getAccountDisplayColor(entry, index) });
         });
 
         return map;
@@ -1002,15 +1006,141 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         });
     }
 
-    function handleComposeStub(action: "Reply" | "Forward"): void {
-        toast.show({
-            variant: "default",
-            label: action,
-            description: "Message composer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+    function prefixSubject(rawSubject: string, prefix: "Re:" | "Fwd:"): string {
+        const trimmed = rawSubject.trim();
+        const lower = trimmed.toLowerCase();
+
+        if (lower.startsWith(prefix.toLowerCase())) {
+            return trimmed;
+        }
+
+        return `${prefix} ${trimmed}`;
+    }
+
+    const activeBodyEntry = activeMessage !== null ? bodyById.get(activeMessage.id) : undefined;
+    const activeBody = activeBodyEntry !== undefined ? activeBodyEntry : null;
+    const activeBodyErrorEntry =
+        activeMessage !== null ? errorById.get(activeMessage.id) : undefined;
+    const activeBodyError = activeBodyErrorEntry !== undefined ? activeBodyErrorEntry : null;
+    const activeIsLoadingBody =
+        activeMessage !== null &&
+        (retryingIds.has(activeMessage.id) || (activeBody === null && activeBodyError === null));
+    const activePgpEncrypted =
+        activeBody !== null
+            ? detectPgpEncryptedInMessage(activeBody.attachments, activeBody.textBody)
+            : null;
+    const activeDecrypted =
+        activeMessage !== null ? decryptedBodyById.get(activeMessage.id) : undefined;
+    const activeDecryptState =
+        activeMessage !== null ? decryptStatusById.get(activeMessage.id) : undefined;
+    const activeIsDecrypting =
+        activeMessage !== null &&
+        (decryptingIds.has(activeMessage.id) ||
+            (activePgpEncrypted !== null &&
+                activeDecrypted === undefined &&
+                activeDecryptState === undefined));
+    const activeIsPreparingQuote = activeIsLoadingBody || activeIsDecrypting;
+
+    function extractQuoteText(target: StoredMailMessage): string {
+        const decrypted = decryptedBodyById.get(target.id);
+        const stored = bodyById.get(target.id);
+
+        if (decrypted !== undefined) {
+            if (decrypted.textBody !== null && decrypted.textBody.trim().length > 0) {
+                return decrypted.textBody.trim();
+            }
+
+            if (decrypted.htmlBody !== null && decrypted.htmlBody.trim().length > 0) {
+                return stripHtmlToPlainText(decrypted.htmlBody).trim();
+            }
+
+            return "";
+        }
+
+        if (stored !== undefined) {
+            if (detectPgpEncryptedInMessage(stored.attachments, stored.textBody) !== null) {
+                return "";
+            }
+
+            if (stored.textBody !== null && stored.textBody.trim().length > 0) {
+                return stored.textBody.trim();
+            }
+
+            if (stored.htmlBody !== null && stored.htmlBody.trim().length > 0) {
+                return stripHtmlToPlainText(stored.htmlBody).trim();
+            }
+        }
+
+        return "";
+    }
+
+    function handleComposeOpen(action: "Reply" | "Forward"): void {
+        if (activeMessage === null || activeIsPreparingQuote) {
+            return;
+        }
+
+        const storedBody = bodyById.get(activeMessage.id);
+        const rawQuote = extractQuoteText(activeMessage);
+        const senderDisplay =
+            activeMessage.fromName !== null && activeMessage.fromName.trim().length > 0
+                ? `${activeMessage.fromName} <${activeMessage.fromAddress}>`
+                : activeMessage.fromAddress;
+        const dateDisplay = new Date(activeMessage.dateMs).toLocaleString();
+
+        if (action === "Reply") {
+            const replyTarget =
+                storedBody !== undefined &&
+                storedBody.replyToHeader !== null &&
+                storedBody.replyToHeader.trim().length > 0
+                    ? storedBody.replyToHeader.trim()
+                    : activeMessage.fromAddress;
+            const quotedLines =
+                rawQuote.length > 0
+                    ? rawQuote
+                          .split(/\r?\n/)
+                          .map((line) => `> ${line}`)
+                          .join("\n")
+                    : "";
+            const replyBody =
+                quotedLines.length > 0
+                    ? `On ${dateDisplay}, ${senderDisplay} wrote:\n${quotedLines}`
+                    : `On ${dateDisplay}, ${senderDisplay} wrote:`;
+
+            rootNavigation.navigate("compose", {
+                mode: "reply",
+                draftId: null,
+                accountId: activeMessage.accountId,
+                remoteFolderPath: null,
+                remoteUid: null,
+                to: replyTarget,
+                cc: null,
+                subject: prefixSubject(activeMessage.subject, "Re:"),
+                body: replyBody,
+                inReplyTo: activeMessage.messageId,
+            });
+            return;
+        }
+
+        const forwardHeader = [
+            "---------- Forwarded message ---------",
+            `From: ${senderDisplay}`,
+            `Date: ${dateDisplay}`,
+            `Subject: ${activeMessage.subject}`,
+            `To: ${activeMessage.toAddresses}`,
+        ].join("\n");
+        const forwardBody = rawQuote.length > 0 ? `${forwardHeader}\n\n${rawQuote}` : forwardHeader;
+
+        rootNavigation.navigate("compose", {
+            mode: "forward",
+            draftId: null,
+            accountId: activeMessage.accountId,
+            remoteFolderPath: null,
+            remoteUid: null,
+            to: null,
+            cc: null,
+            subject: prefixSubject(activeMessage.subject, "Fwd:"),
+            body: forwardBody,
+            inReplyTo: null,
         });
     }
 
@@ -1228,9 +1358,8 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                         : "bg-background";
 
                     return (
-                        <Animated.View
+                        <View
                             key={entry.id}
-                            layout={EXPAND_TRANSITION}
                             onLayout={(event) => {
                                 cardOffsetsRef.current.set(entry.id, event.nativeEvent.layout.y);
                             }}
@@ -1317,10 +1446,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                 </Pressable>
 
                                 {isExpanded ? (
-                                    <Animated.View
-                                        entering={FadeIn.duration(180)}
-                                        exiting={FadeOut.duration(140)}
-                                    >
+                                    <Animated.View entering={FadeIn.duration(150)}>
                                         {isMultiMessage ? (
                                             <View className="gap-2 px-3.5 pb-2">
                                                 <Text
@@ -1355,8 +1481,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
                                         {showHeaders ? (
                                             <Animated.View
-                                                entering={FadeIn.duration(180)}
-                                                exiting={FadeOut.duration(130)}
+                                                entering={FadeIn.duration(150)}
                                                 className={
                                                     isMultiMessage ? "px-3.5 pb-3" : "px-4 pb-3"
                                                 }
@@ -1710,34 +1835,48 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                     </Animated.View>
                                 ) : null}
                             </View>
-                        </Animated.View>
+                        </View>
                     );
                 })}
             </ScrollView>
 
             <View
-                className="flex-row gap-3 border-t border-border bg-background px-4 pt-3"
+                className="gap-2 border-t border-border bg-background px-4 pt-3"
                 style={{ paddingBottom: bottomPadding }}
             >
-                <Button
-                    className="flex-1"
-                    onPress={() => {
-                        handleComposeStub("Reply");
-                    }}
-                >
-                    <Ionicons name="arrow-undo-outline" size={18} color={accentForeground} />
-                    <Button.Label>Reply</Button.Label>
-                </Button>
-                <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onPress={() => {
-                        handleComposeStub("Forward");
-                    }}
-                >
-                    <Ionicons name="arrow-redo-outline" size={18} color={foreground} />
-                    <Button.Label>Forward</Button.Label>
-                </Button>
+                {activeIsPreparingQuote ? (
+                    <View className="flex-row items-center justify-center gap-2">
+                        <Spinner size="sm" color={accent} />
+                        <Text className="text-xs text-muted">
+                            {activeIsDecrypting
+                                ? "Waiting for message decryption..."
+                                : "Loading message..."}
+                        </Text>
+                    </View>
+                ) : null}
+                <View className="flex-row gap-3">
+                    <Button
+                        className="flex-1"
+                        isDisabled={activeIsPreparingQuote}
+                        onPress={() => {
+                            handleComposeOpen("Reply");
+                        }}
+                    >
+                        <Ionicons name="arrow-undo-outline" size={18} color={accentForeground} />
+                        <Button.Label>Reply</Button.Label>
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        className="flex-1"
+                        isDisabled={activeIsPreparingQuote}
+                        onPress={() => {
+                            handleComposeOpen("Forward");
+                        }}
+                    >
+                        <Ionicons name="arrow-redo-outline" size={18} color={foreground} />
+                        <Button.Label>Forward</Button.Label>
+                    </Button>
+                </View>
             </View>
         </View>
     );

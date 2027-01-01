@@ -22,4 +22,5 @@ export type {
     ServerFieldErrors,
     ServerFormState,
 } from "./server-credentials-fields";
-export { ThemeSelector } from "./theme-selector";
+export { SettingsSection } from "./settings-section";
+export type { SettingsSectionProps } from "./settings-section";

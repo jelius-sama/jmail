@@ -14,7 +14,13 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { accountsAtom, getAccountBadgeColor, mailFoldersAtom, mailMessagesAtom } from "@/src/state";
+import {
+    accountsAtom,
+    draftsAtom,
+    getAccountDisplayColor,
+    mailFoldersAtom,
+    mailMessagesAtom,
+} from "@/src/state";
 import type { FolderFilter, StoredMailFolder } from "@/src/state";
 
 import type { FoldersStackParamList } from "./types";
@@ -74,6 +80,7 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
+    const drafts = useAtomValue(draftsAtom);
     const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
 
     const [accent, foreground, muted] = useThemeColor(["accent", "foreground", "muted"]);
@@ -100,8 +107,12 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
         }
 
         counts.set("starred", starredCount);
+        const existingDrafts = counts.get("drafts");
+        const draftBase = existingDrafts !== undefined ? existingDrafts : 0;
+        const unsyncedLocalDrafts = drafts.filter((draft) => draft.remoteUid === null).length;
+        counts.set("drafts", draftBase + unsyncedLocalDrafts);
         return counts;
-    }, [folders, messages]);
+    }, [drafts, folders, messages]);
 
     const foldersByAccount = useMemo<Map<string, Array<StoredMailFolder>>>(() => {
         const map = new Map<string, Array<StoredMailFolder>>();
@@ -192,7 +203,7 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
                 }}
             >
                 {accounts.map((account, index) => {
-                    const badgeColor = getAccountBadgeColor(index);
+                    const badgeColor = getAccountDisplayColor(account, index);
                     const accountFolders = foldersByAccount.get(account.id);
                     const resolvedFolders = accountFolders !== undefined ? accountFolders : [];
 

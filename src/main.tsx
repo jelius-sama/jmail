@@ -15,7 +15,7 @@ import { HeroUINativeProvider, useThemeColor } from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
-import { AppState } from "react-native";
+import { AppState, Pressable } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
@@ -23,26 +23,39 @@ import { Uniwind, useUniwind } from "uniwind";
 import { startImapIdleWatcher } from "@/src/mail";
 import type { ImapIdleHandle } from "@/src/mail";
 import {
+    ComposeScreen,
     FolderMessagesScreen,
     FoldersScreen,
     HomeScreen,
     MessageScreen,
     OnboardingScreen,
+    SettingsAccountDetailScreen,
+    SettingsAccountsScreen,
+    SettingsDefaultsMimeScreen,
+    SettingsLogsScreen,
+    SettingsOpenPgpKeysScreen,
     SettingsScreen,
+    SettingsSyncedMailScreen,
+    SettingsThemeScreen,
+    SettingsWkdScreen,
 } from "@/src/screen";
 import type {
     FoldersStackParamList,
     MailStackParamList,
     MainTabParamList,
     RootStackParamList,
+    SettingsStackParamList,
 } from "@/src/screen";
 import {
     accountsAtom,
     getAccountCredentials,
     hasAccountAtom,
+    listPgpKeys,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    migrateLegacyPgpKeysAsync,
+    pgpKeysAtom,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
     prefetchRecentMessageBodies,
@@ -60,8 +73,33 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const MailStack = createNativeStackNavigator<MailStackParamList>();
 const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
+const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 
 const IDLE_FALLBACK_POLL_MS = 2 * 60 * 1000;
+
+function PgpKeyMigrationController(): null {
+    const setAccounts = useSetAtom(accountsAtom);
+    const setPgpKeys = useSetAtom(pgpKeysAtom);
+
+    useEffect(() => {
+        let disposed = false;
+
+        void migrateLegacyPgpKeysAsync().then(function afterMigration(result): void {
+            if (disposed || result.migratedCount === 0) {
+                return;
+            }
+
+            setAccounts(result.updatedAccounts);
+            setPgpKeys(listPgpKeys());
+        });
+
+        return function cleanup(): void {
+            disposed = true;
+        };
+    }, [setAccounts, setPgpKeys]);
+
+    return null;
+}
 
 function MailSyncController(): null {
     const accounts = useAtomValue(accountsAtom);
@@ -247,7 +285,7 @@ function MailNavigator(): ReactElement {
             <MailStack.Screen
                 name="mailList"
                 component={HomeScreen}
-                options={{ headerShown: false }}
+                options={{ headerShown: false, title: "Mail" }}
             />
             <MailStack.Screen
                 name="message"
@@ -256,6 +294,22 @@ function MailNavigator(): ReactElement {
                     title: "",
                     headerBackButtonDisplayMode: "minimal",
                 }}
+            />
+            <MailStack.Screen
+                name="settingsAccounts"
+                component={SettingsAccountsScreen}
+                options={{
+                    title: "Accounts",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <MailStack.Screen
+                name="settingsAccountDetail"
+                component={SettingsAccountDetailScreen}
+                options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackButtonDisplayMode: "minimal",
+                })}
             />
         </MailStack.Navigator>
     );
@@ -281,7 +335,7 @@ function FoldersNavigator(): ReactElement {
             <FoldersStack.Screen
                 name="foldersList"
                 component={FoldersScreen}
-                options={{ headerShown: false }}
+                options={{ headerShown: false, title: "Folders" }}
             />
             <FoldersStack.Screen
                 name="folderMessages"
@@ -300,6 +354,118 @@ function FoldersNavigator(): ReactElement {
                 }}
             />
         </FoldersStack.Navigator>
+    );
+}
+
+function SettingsNavigator(): ReactElement {
+    const hasAccount = useAtomValue(hasAccountAtom);
+    const [background, surface, foreground] = useThemeColor([
+        "background",
+        "surface",
+        "foreground",
+    ]);
+
+    return (
+        <SettingsStack.Navigator
+            initialRouteName="settingsList"
+            screenOptions={{
+                headerStyle: { backgroundColor: surface },
+                headerTintColor: foreground,
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: background },
+            }}
+        >
+            <SettingsStack.Screen
+                name="settingsList"
+                component={SettingsScreen}
+                options={({ navigation }) => ({
+                    headerShown: !hasAccount,
+                    title: "Settings",
+                    headerLeft: !hasAccount
+                        ? function renderBackButton(): ReactElement {
+                              return (
+                                  <Pressable
+                                      hitSlop={8}
+                                      className="mr-3 p-1"
+                                      onPress={() => {
+                                          const parent = navigation.getParent();
+                                          if (parent !== undefined && parent.canGoBack()) {
+                                              parent.goBack();
+                                          }
+                                      }}
+                                  >
+                                      <Ionicons name="chevron-back" size={24} color={foreground} />
+                                  </Pressable>
+                              );
+                          }
+                        : undefined,
+                })}
+            />
+            <SettingsStack.Screen
+                name="settingsOpenPgpKeys"
+                component={SettingsOpenPgpKeysScreen}
+                options={{
+                    title: "OpenPGP keys",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsWkd"
+                component={SettingsWkdScreen}
+                options={{
+                    title: "Web Key Directory",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsAccounts"
+                component={SettingsAccountsScreen}
+                options={{
+                    title: "Accounts",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsAccountDetail"
+                component={SettingsAccountDetailScreen}
+                options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackButtonDisplayMode: "minimal",
+                })}
+            />
+            <SettingsStack.Screen
+                name="settingsSyncedMail"
+                component={SettingsSyncedMailScreen}
+                options={{
+                    title: "Synced mail",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsDefaultsMime"
+                component={SettingsDefaultsMimeScreen}
+                options={{
+                    title: "Defaults & MIME filters",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsLogs"
+                component={SettingsLogsScreen}
+                options={{
+                    title: "Log viewer",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <SettingsStack.Screen
+                name="settingsTheme"
+                component={SettingsThemeScreen}
+                options={{
+                    title: "Theme",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+        </SettingsStack.Navigator>
     );
 }
 
@@ -358,7 +524,7 @@ function MainTabs(): ReactElement {
             />
             <Tab.Screen
                 name="settings"
-                component={SettingsScreen}
+                component={SettingsNavigator}
                 options={{
                     title: "Settings",
                     tabBarIcon({ focused, color, size }) {
@@ -421,6 +587,7 @@ function AppNavigator(): ReactElement {
 
     return (
         <NavigationContainer key={hasAccount ? "signed-in" : "signed-out"} theme={navigationTheme}>
+            <PgpKeyMigrationController />
             {hasAccount ? <MailSyncController /> : null}
             <Stack.Navigator
                 initialRouteName={hasAccount ? "main" : "onboarding"}
@@ -434,20 +601,22 @@ function AppNavigator(): ReactElement {
                         <Stack.Screen name="onboarding" component={OnboardingScreen} />
                         <Stack.Screen
                             name="settings"
-                            component={SettingsScreen}
-                            options={{
-                                headerShown: true,
-                                title: "Settings",
-                                headerStyle: { backgroundColor: surface },
-                                headerTintColor: foreground,
-                                headerShadowVisible: false,
-                            }}
+                            component={SettingsNavigator}
+                            options={{ headerShown: false }}
                         />
                     </>
                 ) : (
                     <>
                         <Stack.Screen name="main" component={MainTabs} />
                         <Stack.Screen name="onboarding" component={OnboardingScreen} />
+                        <Stack.Screen
+                            name="compose"
+                            component={ComposeScreen}
+                            options={{
+                                presentation: "modal",
+                                headerShown: false,
+                            }}
+                        />
                     </>
                 )}
             </Stack.Navigator>

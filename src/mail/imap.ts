@@ -15,6 +15,7 @@ import {
     parseHeaderDate,
 } from "./mime-headers";
 import type {
+    ImapAppendResult,
     ImapFlagPatch,
     ImapFolderSearchResult,
     ImapFolderSyncResult,
@@ -60,6 +61,23 @@ interface MailboxStatusCounts {
 export function quoteImapString(value: string): string {
     const escaped = value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
     return `"${escaped}"`;
+}
+
+export function parseAppendUidResponse(status: string): ImapAppendResult {
+    // RFC 4315 (UIDPLUS): OK [APPENDUID <uidvalidity> <uid>] ...
+    const match = /\[APPENDUID\s+(\d+)\s+(\d+)\]/i.exec(status);
+
+    if (match === null) {
+        return { uidValidity: null, uid: null };
+    }
+
+    const uidValidity = Number.parseInt(match[1], 10);
+    const uid = Number.parseInt(match[2], 10);
+
+    return {
+        uidValidity: Number.isNaN(uidValidity) ? null : uidValidity,
+        uid: Number.isNaN(uid) ? null : uid,
+    };
 }
 
 export function assertImapOk(response: string, step: string): void {
@@ -1249,6 +1267,39 @@ export function createTcpImapTransport(): ImapTransport {
                     session.socket.sendLine(`${fallbackTag} EXPUNGE`);
                     await readTaggedResponse(session.socket, fallbackTag, "EXPUNGE");
                 }
+            });
+        },
+
+        appendMessage(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            flags: ReadonlyArray<string>,
+            rawMessage: string,
+        ): Promise<ImapAppendResult> {
+            return runPooled(endpoint, null, async function runAppend(session) {
+                const crlf = rawMessage
+                    .replace(/\r\n/g, "\n")
+                    .replace(/\r/g, "\n")
+                    .replace(/\n/g, "\r\n");
+                const normalized = crlf.endsWith("\r\n") ? crlf : `${crlf}\r\n`;
+                const byteLength = new TextEncoder().encode(normalized).byteLength;
+                const flagClause = flags.length > 0 ? ` (${flags.join(" ")})` : "";
+                const tag = session.nextTag();
+
+                session.socket.sendLine(
+                    `${tag} APPEND ${quoteImapString(folderPath)}${flagClause} {${String(byteLength)}}`,
+                );
+
+                const continuation = await session.socket.readLine("APPEND continuation");
+
+                if (!continuation.startsWith("+")) {
+                    throw new Error(`IMAP APPEND failed before literal: ${continuation}`);
+                }
+
+                session.socket.sendRaw(`${normalized}\r\n`);
+                const response = await readTaggedResponse(session.socket, tag, "APPEND");
+                assertImapOk(response.status, "APPEND");
+                return parseAppendUidResponse(response.status);
             });
         },
     };

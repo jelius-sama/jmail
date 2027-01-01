@@ -3,38 +3,102 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+import { Ionicons } from "@expo/vector-icons";
 import { useScrollToTop } from "@react-navigation/native";
-import { Button, Card, useToast } from "heroui-native";
-import { useAtom, useSetAtom } from "jotai";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { Button, ListGroup, Separator, Switch, useThemeColor, useToast } from "heroui-native";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     accountsAtom,
     deleteAccount,
+    draftsAtom,
     mailFoldersAtom,
     mailMessagesAtom,
+    mailSettingsAtom,
+    pgpKeysAtom,
     selectedAccountIdAtom,
+    themePreferenceAtom,
 } from "@/src/state";
+import type { ThemePreference } from "@/src/state";
 import { logError } from "@/src/utils";
-import { ThemeSelector } from "@/src/views";
+import { SettingsSection } from "@/src/views";
 
-export function SettingsScreen(): ReactElement {
+import type { SettingsStackParamList } from "./types";
+
+type SettingsScreenProps = NativeStackScreenProps<SettingsStackParamList, "settingsList">;
+
+function formatThemeLabel(preference: ThemePreference): string {
+    if (preference === "light") {
+        return "Latte";
+    }
+
+    if (preference === "system") {
+        return "System";
+    }
+
+    return "Mocha";
+}
+
+function formatAccountsDescription(count: number): string {
+    if (count === 0) {
+        return "No accounts configured";
+    }
+
+    if (count === 1) {
+        return "IMAP and SMTP for 1 account";
+    }
+
+    return `IMAP and SMTP for ${String(count)} accounts`;
+}
+
+function formatKeysDescription(count: number): string {
+    if (count === 0) {
+        return "Import, inspect, unlock, and manage keys";
+    }
+
+    if (count === 1) {
+        return "1 key stored on this device";
+    }
+
+    return `${String(count)} keys stored on this device`;
+}
+
+export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const scrollRef = useRef<ScrollViewInstance>(null);
     useScrollToTop(scrollRef);
 
+    const { toast } = useToast();
     const [accounts, setAccounts] = useAtom(accountsAtom);
+    const [mailSettings, setMailSettings] = useAtom(mailSettingsAtom);
+    const pgpKeys = useAtomValue(pgpKeysAtom);
+    const themePreference = useAtomValue(themePreferenceAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
+    const setDrafts = useSetAtom(draftsAtom);
     const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
-    const { toast } = useToast();
     const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
-    async function handleLogoutPress(): Promise<void> {
+    const [foreground, muted] = useThemeColor(["foreground", "muted"]);
+    const headerTopPadding = accounts.length > 0 ? Math.max(insets.top, 12) : 12;
+
+    function handleAutoSignChange(nextValue: boolean): void {
+        setMailSettings({
+            ...mailSettings,
+            defaults: {
+                ...mailSettings.defaults,
+                pgpAutoSign: nextValue,
+            },
+        });
+    }
+
+    async function performLogout(): Promise<void> {
         setIsLoggingOut(true);
 
         try {
@@ -45,6 +109,7 @@ export function SettingsScreen(): ReactElement {
             setAccounts([]);
             setFolders([]);
             setMessages([]);
+            setDrafts([]);
             setSelectedAccountId(null);
 
             toast.show({
@@ -73,19 +138,28 @@ export function SettingsScreen(): ReactElement {
         }
     }
 
-    const accountSummary =
-        accounts.length === 0
-            ? "No accounts signed in."
-            : accounts.length === 1
-              ? `Signed in as ${accounts[0].email}.`
-              : `${String(accounts.length)} accounts signed in.`;
-    const headerTopPadding = accounts.length > 0 ? Math.max(insets.top, 12) : 12;
+    function handleLogoutPress(): void {
+        Alert.alert(
+            "Log out of all accounts?",
+            "This removes all saved accounts, cached mail, and stored server credentials from this device.",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Log out",
+                    style: "destructive",
+                    onPress(): void {
+                        void performLogout();
+                    },
+                },
+            ],
+        );
+    }
 
     return (
         <ScrollView
             ref={scrollRef}
             className="flex-1 bg-background"
-            contentContainerClassName="gap-4 px-4 pb-8"
+            contentContainerClassName="gap-5 px-4 pb-8"
             style={{ paddingTop: headerTopPadding }}
         >
             {accounts.length > 0 ? (
@@ -94,31 +168,182 @@ export function SettingsScreen(): ReactElement {
                 </View>
             ) : null}
 
-            <ThemeSelector />
+            <SettingsSection title="Signing" description={null}>
+                <ListGroup variant="default">
+                    <ListGroup.Item>
+                        <ListGroup.ItemPrefix>
+                            <Ionicons
+                                name="shield-checkmark-outline"
+                                size={20}
+                                color={foreground}
+                            />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Sign outgoing mail</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                Applies to every message unless changed while writing
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix>
+                            <Switch
+                                isSelected={mailSettings.defaults.pgpAutoSign}
+                                onSelectedChange={handleAutoSignChange}
+                            >
+                                <Switch.Thumb />
+                            </Switch>
+                        </ListGroup.ItemSuffix>
+                    </ListGroup.Item>
+                    <Separator className="mx-4" />
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsOpenPgpKeys");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="key-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>OpenPGP keys</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                {formatKeysDescription(pgpKeys.length)}
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                    <Separator className="mx-4" />
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsWkd");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="globe-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Web Key Directory</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                Direct and advanced lookup
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                </ListGroup>
+            </SettingsSection>
 
-            <Card>
-                <Card.Header>
-                    <Card.Title>Account &amp; OpenPGP</Card.Title>
-                    <Card.Description>
-                        {accountSummary} SMTP/IMAP credentials, signing keys, and Web Key Directory
-                        lookups will be configured here.
-                    </Card.Description>
-                </Card.Header>
-                {accounts.length > 0 ? (
-                    <Card.Footer className="pt-3">
-                        <Button
-                            variant="danger-soft"
-                            className="w-full"
-                            isDisabled={isLoggingOut}
-                            onPress={() => {
-                                void handleLogoutPress();
-                            }}
-                        >
-                            {isLoggingOut ? "Logging out..." : "Log out"}
-                        </Button>
-                    </Card.Footer>
-                ) : null}
-            </Card>
+            <SettingsSection title="Mail" description={null}>
+                <ListGroup variant="default">
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsAccounts");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="people-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Accounts</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                {formatAccountsDescription(accounts.length)}
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                    <Separator className="mx-4" />
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsSyncedMail");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="cloud-done-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Synced mail</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                Stored on this device
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                    <Separator className="mx-4" />
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsDefaultsMime");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="options-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Defaults &amp; MIME filters</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                Sent folder, OpenPGP defaults, part rendering
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                </ListGroup>
+            </SettingsSection>
+
+            <SettingsSection title="Diagnostics" description={null}>
+                <ListGroup variant="default">
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsLogs");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="terminal-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Log viewer</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                View, export, and clear retained logs
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                    </ListGroup.Item>
+                </ListGroup>
+            </SettingsSection>
+
+            <SettingsSection title="Appearance" description={null}>
+                <ListGroup variant="default">
+                    <ListGroup.Item
+                        onPress={() => {
+                            navigation.navigate("settingsTheme");
+                        }}
+                    >
+                        <ListGroup.ItemPrefix>
+                            <Ionicons name="color-palette-outline" size={20} color={foreground} />
+                        </ListGroup.ItemPrefix>
+                        <ListGroup.ItemContent>
+                            <ListGroup.ItemTitle>Theme</ListGroup.ItemTitle>
+                            <ListGroup.ItemDescription>
+                                Latte or Mocha, Mauve accent
+                            </ListGroup.ItemDescription>
+                        </ListGroup.ItemContent>
+                        <ListGroup.ItemSuffix className="flex-row items-center gap-2">
+                            <Text className="text-sm font-semibold text-accent">
+                                {formatThemeLabel(themePreference)}
+                            </Text>
+                            <Ionicons name="chevron-forward" size={16} color={muted} />
+                        </ListGroup.ItemSuffix>
+                    </ListGroup.Item>
+                </ListGroup>
+            </SettingsSection>
+
+            {accounts.length > 0 ? (
+                <View className="pt-1">
+                    <Button
+                        variant="danger-soft"
+                        className="w-full"
+                        isDisabled={isLoggingOut}
+                        onPress={handleLogoutPress}
+                    >
+                        {isLoggingOut ? "Logging out all accounts..." : "Log out all accounts"}
+                    </Button>
+                </View>
+            ) : null}
         </ScrollView>
     );
 }

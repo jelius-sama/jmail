@@ -13,6 +13,11 @@ export type MailStackParamList = {
         messageId: string;
         subject: string;
     };
+    settingsAccounts: undefined;
+    settingsAccountDetail: {
+        accountId: string;
+        title: string;
+    };
 };
 
 export type FoldersStackParamList = {
@@ -28,14 +33,45 @@ export type FoldersStackParamList = {
     };
 };
 
+export type SettingsStackParamList = {
+    settingsList: undefined;
+    settingsOpenPgpKeys: undefined;
+    settingsWkd: undefined;
+    settingsAccounts: undefined;
+    settingsAccountDetail: {
+        accountId: string;
+        title: string;
+    };
+    settingsSyncedMail: undefined;
+    settingsDefaultsMime: undefined;
+    settingsLogs: undefined;
+    settingsTheme: undefined;
+};
+
 export type MainTabParamList = {
     mail: NavigatorScreenParams<MailStackParamList>;
     folders: NavigatorScreenParams<FoldersStackParamList>;
-    settings: undefined;
+    settings: NavigatorScreenParams<SettingsStackParamList>;
 };
+
+export type ComposeMode = "new" | "reply" | "forward";
+
+export interface ComposeScreenParams {
+    mode: ComposeMode;
+    draftId: string | null;
+    accountId: string | null;
+    remoteFolderPath: string | null;
+    remoteUid: number | null;
+    to: string | null;
+    cc: string | null;
+    subject: string | null;
+    body: string | null;
+    inReplyTo: string | null;
+}
 
 export type RootStackParamList = {
     onboarding: undefined;
     main: undefined;
-    settings: undefined;
+    settings: NavigatorScreenParams<SettingsStackParamList>;
+    compose: ComposeScreenParams;
 };

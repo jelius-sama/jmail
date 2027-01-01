@@ -19,6 +19,8 @@ export interface StoredAccount {
     id: string;
     label: string;
     email: string;
+    badgeColor: string | null;
+    signature: string | null;
     imapHost: string;
     imapPort: number;
     imapSecurity: MailSecurity;
@@ -35,6 +37,25 @@ export interface StoredAccount {
     pgpAttachKey: boolean;
     pgpOpportunisticEncrypt: boolean;
     createdAt: number;
+}
+
+export interface AccountUpdateInput {
+    label: string;
+    email: string;
+    badgeColor: string | null;
+    signature: string | null;
+    imapHost: string;
+    imapPort: number;
+    imapSecurity: MailSecurity;
+    imapUsername: string;
+    imapPassword: string | null;
+    smtpHost: string;
+    smtpPort: number;
+    smtpSecurity: MailSecurity;
+    smtpUseSameCredentials: boolean;
+    smtpUsername: string;
+    smtpPassword: string | null;
+    pgpKeyId: string | null;
 }
 
 export interface AccountCredentials {
@@ -63,6 +84,8 @@ interface RawAccountRow {
     id: string;
     label: string;
     email: string;
+    badgeColor: string | null;
+    signature: string | null;
     imapHost: string;
     imapPort: number;
     imapSecurity: string;
@@ -86,6 +109,8 @@ SELECT
     id,
     label,
     email,
+    badge_color AS badgeColor,
+    signature,
     imap_host AS imapHost,
     imap_port AS imapPort,
     imap_security AS imapSecurity,
@@ -105,6 +130,56 @@ SELECT
 FROM accounts
 ORDER BY created_at ASC;
 `;
+
+const SELECT_ACCOUNT_BY_ID_SQL = `
+SELECT
+    id,
+    label,
+    email,
+    badge_color AS badgeColor,
+    signature,
+    imap_host AS imapHost,
+    imap_port AS imapPort,
+    imap_security AS imapSecurity,
+    imap_username AS imapUsername,
+    smtp_host AS smtpHost,
+    smtp_port AS smtpPort,
+    smtp_security AS smtpSecurity,
+    smtp_use_same_credentials AS smtpUseSameCredentials,
+    smtp_username AS smtpUsername,
+    copy_to AS copyTo,
+    cache_headers AS cacheHeaders,
+    pgp_key_id AS pgpKeyId,
+    pgp_auto_sign AS pgpAutoSign,
+    pgp_attach_key AS pgpAttachKey,
+    pgp_opportunistic_encrypt AS pgpOpportunisticEncrypt,
+    created_at AS createdAt
+FROM accounts
+WHERE id = ?
+LIMIT 1;
+`;
+
+const UPDATE_ACCOUNT_SQL = `
+UPDATE accounts
+SET
+    label = ?,
+    email = ?,
+    badge_color = ?,
+    signature = ?,
+    imap_host = ?,
+    imap_port = ?,
+    imap_security = ?,
+    imap_username = ?,
+    smtp_host = ?,
+    smtp_port = ?,
+    smtp_security = ?,
+    smtp_use_same_credentials = ?,
+    smtp_username = ?,
+    pgp_key_id = ?
+WHERE id = ?;
+`;
+
+const UPDATE_ACCOUNT_PGP_KEY_ID_SQL = "UPDATE accounts SET pgp_key_id = ? WHERE id = ?;";
 
 const INSERT_ACCOUNT_SQL = `
 INSERT INTO accounts (
@@ -146,8 +221,12 @@ function smtpPasswordKey(accountId: string): string {
     return `jmail.account.${accountId}.smtp.password`;
 }
 
-function pgpPrivateKeyStorageKey(accountId: string): string {
+export function legacyPgpPrivateKeyStorageKey(accountId: string): string {
     return `jmail.account.${accountId}.pgp.privateKey`;
+}
+
+function pgpPrivateKeyStorageKey(accountId: string): string {
+    return legacyPgpPrivateKeyStorageKey(accountId);
 }
 
 function pgpPassphraseStorageKey(accountId: string): string {
@@ -159,6 +238,8 @@ function mapAccountRow(row: RawAccountRow): StoredAccount {
         id: row.id,
         label: row.label,
         email: row.email,
+        badgeColor: row.badgeColor,
+        signature: row.signature,
         imapHost: row.imapHost,
         imapPort: row.imapPort,
         imapSecurity: isMailSecurity(row.imapSecurity) ? row.imapSecurity : "ssl-tls",
@@ -314,6 +395,8 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         id,
         label,
         email,
+        badgeColor: null,
+        signature: null,
         imapHost: values.imap.host.trim(),
         imapPort,
         imapSecurity,
@@ -331,6 +414,62 @@ export async function saveAccount(values: OnboardingFormValues): Promise<StoredA
         pgpOpportunisticEncrypt: DEFAULT_ACCOUNT_SETTINGS.pgpOpportunisticEncrypt,
         createdAt,
     };
+}
+
+export function setAccountPgpKeyId(accountId: string, keyId: string | null): void {
+    const db = getAppDatabase();
+    db.runSync(UPDATE_ACCOUNT_PGP_KEY_ID_SQL, keyId, accountId);
+}
+
+export async function updateAccount(
+    accountId: string,
+    input: AccountUpdateInput,
+): Promise<StoredAccount> {
+    const email = input.email.trim();
+    const label = input.label.trim().length > 0 ? input.label.trim() : email;
+    const signature =
+        input.signature !== null && input.signature.trim().length > 0 ? input.signature : null;
+    const imapUsername = input.imapUsername.trim();
+    const smtpUsername = input.smtpUseSameCredentials ? imapUsername : input.smtpUsername.trim();
+
+    if (input.imapPassword !== null && input.imapPassword.length > 0) {
+        await setItemAsync(imapPasswordKey(accountId), input.imapPassword);
+    }
+
+    if (input.smtpUseSameCredentials) {
+        await deleteItemAsync(smtpPasswordKey(accountId));
+    } else if (input.smtpPassword !== null && input.smtpPassword.length > 0) {
+        await setItemAsync(smtpPasswordKey(accountId), input.smtpPassword);
+    }
+
+    const db = getAppDatabase();
+    db.runSync(
+        UPDATE_ACCOUNT_SQL,
+        label,
+        email,
+        input.badgeColor,
+        signature,
+        input.imapHost.trim(),
+        input.imapPort,
+        input.imapSecurity,
+        imapUsername,
+        input.smtpHost.trim(),
+        input.smtpPort,
+        input.smtpSecurity,
+        input.smtpUseSameCredentials ? 1 : 0,
+        smtpUsername,
+        input.pgpKeyId,
+        accountId,
+    );
+
+    const row = db.getFirstSync<RawAccountRow>(SELECT_ACCOUNT_BY_ID_SQL, accountId);
+
+    if (row === null) {
+        throw new Error(`Account ${accountId} not found after update.`);
+    }
+
+    logInfo("accounts", "Updated mail account settings", JSON.stringify({ accountId }));
+    return mapAccountRow(row);
 }
 
 export async function getAccountCredentials(

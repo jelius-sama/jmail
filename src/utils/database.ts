@@ -7,7 +7,7 @@ import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const APP_DATABASE_NAME = "jmail.db";
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 
 interface Migration {
     version: number;
@@ -147,6 +147,60 @@ CREATE TABLE IF NOT EXISTS wkd_keys (
 );
 `;
 
+const V3_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS pgp_keys (
+    id TEXT PRIMARY KEY NOT NULL,
+    label TEXT,
+    fingerprint TEXT NOT NULL UNIQUE,
+    key_id TEXT NOT NULL,
+    user_ids_json TEXT NOT NULL,
+    algorithm TEXT,
+    kind TEXT NOT NULL CHECK (kind IN ('private', 'public')),
+    source TEXT NOT NULL CHECK (source IN ('import', 'wkd')),
+    source_url TEXT,
+    public_key_armored TEXT NOT NULL,
+    private_key_ciphertext TEXT,
+    private_key_iv TEXT,
+    private_key_algo TEXT,
+    is_passphrase_protected INTEGER NOT NULL DEFAULT 0,
+    expires_at INTEGER,
+    key_created_at INTEGER,
+    imported_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pgp_keys_key_id
+    ON pgp_keys (key_id);
+CREATE INDEX IF NOT EXISTS idx_pgp_keys_kind
+    ON pgp_keys (kind);
+CREATE INDEX IF NOT EXISTS idx_logs_level_created_at
+    ON logs (level, created_at DESC);
+`;
+
+const V4_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS drafts (
+    id TEXT PRIMARY KEY NOT NULL,
+    account_id TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('new', 'reply', 'forward')),
+    to_text TEXT NOT NULL,
+    cc_text TEXT NOT NULL,
+    bcc_text TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    in_reply_to TEXT,
+    signing_override TEXT NOT NULL CHECK (signing_override IN ('default', 'sign', 'none')),
+    attachments_json TEXT NOT NULL,
+    remote_folder_path TEXT,
+    remote_uid_validity INTEGER,
+    remote_uid INTEGER,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drafts_account_updated
+    ON drafts (account_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drafts_updated
+    ON drafts (updated_at DESC);
+`;
+
 // Add new schema changes by appending a migration with version = previous + 1
 // and bumping SCHEMA_VERSION to match.
 const MIGRATIONS: ReadonlyArray<Migration> = [
@@ -170,6 +224,51 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
         version: 2,
         up(db: SQLiteDatabase): void {
             db.execSync(V2_SCHEMA_SQL);
+        },
+    },
+    {
+        version: 3,
+        up(db: SQLiteDatabase): void {
+            db.execSync(V3_SCHEMA_SQL);
+
+            const accountColumns = db.getAllSync<TableInfoRow>("PRAGMA table_info(accounts);");
+            const hasBadgeColor = accountColumns.some((column) => column.name === "badge_color");
+            const hasSignature = accountColumns.some((column) => column.name === "signature");
+
+            if (!hasBadgeColor) {
+                db.execSync("ALTER TABLE accounts ADD COLUMN badge_color TEXT;");
+            }
+
+            if (!hasSignature) {
+                db.execSync("ALTER TABLE accounts ADD COLUMN signature TEXT;");
+            }
+        },
+    },
+    {
+        version: 4,
+        up(db: SQLiteDatabase): void {
+            db.execSync(V4_SCHEMA_SQL);
+
+            const draftColumns = db.getAllSync<TableInfoRow>("PRAGMA table_info(drafts);");
+            const hasRemoteFolder = draftColumns.some(
+                (column) => column.name === "remote_folder_path",
+            );
+            const hasRemoteUidValidity = draftColumns.some(
+                (column) => column.name === "remote_uid_validity",
+            );
+            const hasRemoteUid = draftColumns.some((column) => column.name === "remote_uid");
+
+            if (!hasRemoteFolder) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_folder_path TEXT;");
+            }
+
+            if (!hasRemoteUidValidity) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_uid_validity INTEGER;");
+            }
+
+            if (!hasRemoteUid) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_uid INTEGER;");
+            }
         },
     },
 ];

@@ -43,6 +43,9 @@ WHERE id NOT IN (
 `;
 const SELECT_LOGS_SQL =
     "SELECT id, created_at AS createdAt, level, scope, message, details FROM logs ORDER BY id DESC LIMIT ?;";
+const SELECT_LOGS_BY_LEVEL_SQL =
+    "SELECT id, created_at AS createdAt, level, scope, message, details FROM logs WHERE level = ? ORDER BY created_at DESC LIMIT ?;";
+const COUNT_LOGS_SQL = "SELECT COUNT(*) AS count FROM logs;";
 const CLEAR_LOGS_SQL = "DELETE FROM logs;";
 
 let writesSincePrune = 0;
@@ -112,6 +115,45 @@ export function getLogs(limit: number | null): Array<LogEntry> {
             details: row.details,
         };
     });
+}
+
+export function getLogsByLevel(level: LogLevel | null, limit: number | null): Array<LogEntry> {
+    if (level === null) {
+        return getLogs(limit);
+    }
+
+    const db = getLogDatabase();
+    const resolvedLimit = limit !== null ? limit : DEFAULT_QUERY_LIMIT;
+    const rows = db.getAllSync<RawLogRow>(SELECT_LOGS_BY_LEVEL_SQL, level, resolvedLimit);
+
+    return rows.map(function mapRow(row): LogEntry {
+        const resolvedLevel: LogLevel = isLogLevel(row.level) ? row.level : "info";
+        return {
+            id: row.id,
+            createdAt: row.createdAt,
+            level: resolvedLevel,
+            scope: row.scope,
+            message: row.message,
+            details: row.details,
+        };
+    });
+}
+
+export function getLogCount(): number {
+    const db = getLogDatabase();
+    const row = db.getFirstSync<{ count: number }>(COUNT_LOGS_SQL);
+    return row !== null ? row.count : 0;
+}
+
+export function formatLogsForExport(entries: ReadonlyArray<LogEntry>): string {
+    return entries
+        .map(function formatEntry(entry): string {
+            const iso = new Date(entry.createdAt).toISOString();
+            const level = entry.level.toUpperCase().padEnd(5, " ");
+            const base = `${iso} [${level}] [${entry.scope}] ${entry.message}`;
+            return entry.details !== null ? `${base}\n    ${entry.details}` : base;
+        })
+        .join("\n");
 }
 
 export function clearLogs(): void {

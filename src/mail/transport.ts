@@ -88,6 +88,17 @@ export interface ImapFlagPatch {
     flagged: boolean | null;
 }
 
+export interface ImapAppendResult {
+    uidValidity: number | null;
+    uid: number | null;
+}
+
+export interface SmtpOutgoingMessage {
+    from: string;
+    recipients: ReadonlyArray<string>;
+    rawMessage: string;
+}
+
 export function inferMailSecurity(protocol: "IMAP" | "SMTP", port: number): MailSecurity {
     if (protocol === "IMAP") {
         if (port === 143) {
@@ -167,10 +178,17 @@ export interface ImapTransport {
         uid: number,
         trashFolderPath: string | null,
     ) => Promise<void>;
+    appendMessage: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        flags: ReadonlyArray<string>,
+        rawMessage: string,
+    ) => Promise<ImapAppendResult>;
 }
 
 export interface SmtpTransport {
     verifyConnection: (endpoint: MailServerEndpoint) => Promise<void>;
+    sendMessage: (endpoint: MailServerEndpoint, message: SmtpOutgoingMessage) => Promise<void>;
 }
 
 export class TransportUnavailableError extends Error {
@@ -208,12 +226,18 @@ export function createUnavailableImapTransport(): ImapTransport {
         deleteMessage(): Promise<void> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
+        appendMessage(): Promise<ImapAppendResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
     };
 }
 
 export function createUnavailableSmtpTransport(): SmtpTransport {
     return {
         verifyConnection(): Promise<void> {
+            return Promise.reject(new TransportUnavailableError("SMTP"));
+        },
+        sendMessage(): Promise<void> {
             return Promise.reject(new TransportUnavailableError("SMTP"));
         },
     };

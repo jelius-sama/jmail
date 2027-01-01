@@ -22,6 +22,12 @@ export interface WkdLookupResult {
     keyBytes: Uint8Array;
 }
 
+export interface WkdLookupOptions {
+    advancedEnabled: boolean;
+    directEnabled: boolean;
+    preferAdvanced: boolean;
+}
+
 function hexToBytes(hex: string): Uint8Array {
     assert(hex.length % 2 === 0, "Hex digest must have an even length");
     const byteCount = hex.length / 2;
@@ -121,19 +127,47 @@ async function fetchWkdKey(method: WkdLookupMethod, url: string): Promise<WkdLoo
     }
 }
 
-export async function lookupWkdKey(email: string): Promise<WkdLookupResult | null> {
+export async function lookupWkdKey(
+    email: string,
+    options: WkdLookupOptions | null,
+): Promise<WkdLookupResult | null> {
     const urls = await buildWkdLookupUrls(email);
 
     if (urls === null) {
         return null;
     }
 
-    // Per the OpenPGP WKD specification, try the advanced method before direct.
-    const advancedResult = await fetchWkdKey("advanced", urls.advanced);
+    const advancedEnabled = options !== null ? options.advancedEnabled : true;
+    const directEnabled = options !== null ? options.directEnabled : true;
+    const preferAdvanced = options !== null ? options.preferAdvanced : true;
 
-    if (advancedResult !== null) {
-        return advancedResult;
+    const order: Array<{ method: WkdLookupMethod; url: string }> = [];
+
+    if (preferAdvanced) {
+        if (advancedEnabled) {
+            order.push({ method: "advanced", url: urls.advanced });
+        }
+
+        if (directEnabled) {
+            order.push({ method: "direct", url: urls.direct });
+        }
+    } else {
+        if (directEnabled) {
+            order.push({ method: "direct", url: urls.direct });
+        }
+
+        if (advancedEnabled) {
+            order.push({ method: "advanced", url: urls.advanced });
+        }
     }
 
-    return fetchWkdKey("direct", urls.direct);
+    for (const candidate of order) {
+        const result = await fetchWkdKey(candidate.method, candidate.url);
+
+        if (result !== null) {
+            return result;
+        }
+    }
+
+    return null;
 }
