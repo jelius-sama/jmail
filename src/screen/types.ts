@@ -58,6 +58,7 @@ export type ComposeMode = "new" | "reply" | "forward";
 
 export interface ComposeScreenParams {
     mode: ComposeMode;
+    draftId: string | null;
     accountId: string | null;
     to: string | null;
     cc: string | null;

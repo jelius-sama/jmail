@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
     accountsAtom,
+    draftsAtom,
     getAccountDisplayColor,
     mailFoldersAtom,
     mailMessagesAtom,
@@ -79,6 +80,7 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
+    const drafts = useAtomValue(draftsAtom);
     const [expandedAccountId, setExpandedAccountId] = useState<string | null>(null);
 
     const [accent, foreground, muted] = useThemeColor(["accent", "foreground", "muted"]);
@@ -105,8 +107,11 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
         }
 
         counts.set("starred", starredCount);
+        const existingDrafts = counts.get("drafts");
+        const draftBase = existingDrafts !== undefined ? existingDrafts : 0;
+        counts.set("drafts", draftBase + drafts.length);
         return counts;
-    }, [folders, messages]);
+    }, [drafts.length, folders, messages]);
 
     const foldersByAccount = useMemo<Map<string, Array<StoredMailFolder>>>(() => {
         const map = new Map<string, Array<StoredMailFolder>>();

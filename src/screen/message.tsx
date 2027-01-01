@@ -1108,6 +1108,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
             rootNavigation.navigate("compose", {
                 mode: "reply",
+                draftId: null,
                 accountId: activeMessage.accountId,
                 to: replyTarget,
                 cc: null,
@@ -1129,6 +1130,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
         rootNavigation.navigate("compose", {
             mode: "forward",
+            draftId: null,
             accountId: activeMessage.accountId,
             to: null,
             cc: null,

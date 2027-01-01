@@ -32,7 +32,9 @@ import {
     ACCOUNT_BADGE_COLORS,
     accountsAtom,
     deleteAccount,
+    draftsAtom,
     listAccounts,
+    listDrafts,
     listMailFolders,
     listMailMessages,
     mailFoldersAtom,
@@ -77,6 +79,7 @@ export function SettingsAccountDetailScreen({
     const pgpKeys = useAtomValue(pgpKeysAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
+    const setDrafts = useSetAtom(draftsAtom);
     const [selectedAccountId, setSelectedAccountId] = useAtom(selectedAccountIdAtom);
 
     const account = accounts.find((entry) => entry.id === route.params.accountId);
@@ -235,6 +238,7 @@ export function SettingsAccountDetailScreen({
             setAccounts(remaining);
             setFolders(listMailFolders());
             setMessages(listMailMessages());
+            setDrafts(listDrafts());
 
             if (selectedAccountId === activeAccount.id) {
                 setSelectedAccountId(null);

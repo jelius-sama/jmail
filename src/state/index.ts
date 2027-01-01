@@ -34,6 +34,18 @@ export {
     unregisterBackgroundSyncAsync,
 } from "./background-sync";
 export {
+    deleteDraft,
+    deleteDraftsForAccount,
+    deleteRemoteDraftAsync,
+    draftsAtom,
+    getDraftById,
+    listDrafts,
+    saveDraft,
+    setDraftRemoteLocation,
+    syncDraftToImapAsync,
+} from "./drafts";
+export type { DraftMode, DraftSigningOverride, SaveDraftInput, StoredDraft } from "./drafts";
+export {
     PREFETCH_BACKGROUND_BATCH_LIMIT,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,

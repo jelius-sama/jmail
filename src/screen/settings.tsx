@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     accountsAtom,
     deleteAccount,
+    draftsAtom,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSettingsAtom,
@@ -80,6 +81,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
     const themePreference = useAtomValue(themePreferenceAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
+    const setDrafts = useSetAtom(draftsAtom);
     const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
     const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
@@ -107,6 +109,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
             setAccounts([]);
             setFolders([]);
             setMessages([]);
+            setDrafts([]);
             setSelectedAccountId(null);
 
             toast.show({

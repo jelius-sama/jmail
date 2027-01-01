@@ -7,7 +7,7 @@ import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const APP_DATABASE_NAME = "jmail.db";
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 interface Migration {
     version: number;
@@ -176,6 +176,31 @@ CREATE INDEX IF NOT EXISTS idx_logs_level_created_at
     ON logs (level, created_at DESC);
 `;
 
+const V4_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS drafts (
+    id TEXT PRIMARY KEY NOT NULL,
+    account_id TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('new', 'reply', 'forward')),
+    to_text TEXT NOT NULL,
+    cc_text TEXT NOT NULL,
+    bcc_text TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body TEXT NOT NULL,
+    in_reply_to TEXT,
+    signing_override TEXT NOT NULL CHECK (signing_override IN ('default', 'sign', 'none')),
+    attachments_json TEXT NOT NULL,
+    remote_folder_path TEXT,
+    remote_uid_validity INTEGER,
+    remote_uid INTEGER,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drafts_account_updated
+    ON drafts (account_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_drafts_updated
+    ON drafts (updated_at DESC);
+`;
+
 // Add new schema changes by appending a migration with version = previous + 1
 // and bumping SCHEMA_VERSION to match.
 const MIGRATIONS: ReadonlyArray<Migration> = [
@@ -216,6 +241,33 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
 
             if (!hasSignature) {
                 db.execSync("ALTER TABLE accounts ADD COLUMN signature TEXT;");
+            }
+        },
+    },
+    {
+        version: 4,
+        up(db: SQLiteDatabase): void {
+            db.execSync(V4_SCHEMA_SQL);
+
+            const draftColumns = db.getAllSync<TableInfoRow>("PRAGMA table_info(drafts);");
+            const hasRemoteFolder = draftColumns.some(
+                (column) => column.name === "remote_folder_path",
+            );
+            const hasRemoteUidValidity = draftColumns.some(
+                (column) => column.name === "remote_uid_validity",
+            );
+            const hasRemoteUid = draftColumns.some((column) => column.name === "remote_uid");
+
+            if (!hasRemoteFolder) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_folder_path TEXT;");
+            }
+
+            if (!hasRemoteUidValidity) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_uid_validity INTEGER;");
+            }
+
+            if (!hasRemoteUid) {
+                db.execSync("ALTER TABLE drafts ADD COLUMN remote_uid INTEGER;");
             }
         },
     },

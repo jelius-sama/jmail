@@ -98,6 +98,7 @@ export {
     TransportUnavailableError,
 } from "./transport";
 export type {
+    ImapAppendResult,
     ImapFlagPatch,
     ImapFolderSearchResult,
     ImapFolderSyncResult,
