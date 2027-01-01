@@ -44,12 +44,11 @@ import {
 import { logError } from "@/src/utils";
 import { SettingsSection } from "@/src/views";
 
-import type { SettingsStackParamList } from "./types";
+import type { MailStackParamList, SettingsStackParamList } from "./types";
 
-type SettingsAccountDetailScreenProps = NativeStackScreenProps<
-    SettingsStackParamList,
-    "settingsAccountDetail"
->;
+type SettingsAccountDetailScreenProps =
+    | NativeStackScreenProps<SettingsStackParamList, "settingsAccountDetail">
+    | NativeStackScreenProps<MailStackParamList, "settingsAccountDetail">;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

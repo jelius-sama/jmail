@@ -4,9 +4,8 @@
  */
 
 import { Ionicons } from "@expo/vector-icons";
-import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import type { CompositeScreenProps } from "@react-navigation/native";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Button, Card, ListGroup, Separator, useThemeColor } from "heroui-native";
 import { useAtomValue } from "jotai";
 import { Fragment } from "react";
@@ -16,22 +15,23 @@ import { ScrollView, Text, View } from "react-native";
 import { accountsAtom, getAccountDisplayColor } from "@/src/state";
 import { SettingsSection } from "@/src/views";
 
-import type { MainTabParamList, RootStackParamList, SettingsStackParamList } from "./types";
+import type { RootStackParamList } from "./types";
 
-type SettingsAccountsScreenProps = CompositeScreenProps<
-    NativeStackScreenProps<SettingsStackParamList, "settingsAccounts">,
-    CompositeScreenProps<
-        BottomTabScreenProps<MainTabParamList, "settings">,
-        NativeStackScreenProps<RootStackParamList>
-    >
->;
+type AccountsNavParamList = {
+    settingsAccountDetail: {
+        accountId: string;
+        title: string;
+    };
+};
 
-export function SettingsAccountsScreen({ navigation }: SettingsAccountsScreenProps): ReactElement {
+export function SettingsAccountsScreen(): ReactElement {
     const accounts = useAtomValue(accountsAtom);
+    const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+    const stackNavigation = useNavigation<NativeStackNavigationProp<AccountsNavParamList>>();
     const [accentForeground, muted] = useThemeColor(["accent-foreground", "muted"]);
 
     function handleAddAccountPress(): void {
-        navigation.navigate("onboarding");
+        rootNavigation.navigate("onboarding");
     }
 
     return (
@@ -69,7 +69,7 @@ export function SettingsAccountsScreen({ navigation }: SettingsAccountsScreenPro
                                 <Fragment key={account.id}>
                                     <ListGroup.Item
                                         onPress={() => {
-                                            navigation.navigate("settingsAccountDetail", {
+                                            stackNavigation.navigate("settingsAccountDetail", {
                                                 accountId: account.id,
                                                 title: account.label,
                                             });

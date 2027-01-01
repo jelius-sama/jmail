@@ -295,6 +295,22 @@ function MailNavigator(): ReactElement {
                     headerBackButtonDisplayMode: "minimal",
                 }}
             />
+            <MailStack.Screen
+                name="settingsAccounts"
+                component={SettingsAccountsScreen}
+                options={{
+                    title: "Accounts",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+            <MailStack.Screen
+                name="settingsAccountDetail"
+                component={SettingsAccountDetailScreen}
+                options={({ route }) => ({
+                    title: route.params.title,
+                    headerBackButtonDisplayMode: "minimal",
+                })}
+            />
         </MailStack.Navigator>
     );
 }

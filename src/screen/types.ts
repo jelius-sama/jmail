@@ -13,6 +13,11 @@ export type MailStackParamList = {
         messageId: string;
         subject: string;
     };
+    settingsAccounts: undefined;
+    settingsAccountDetail: {
+        accountId: string;
+        title: string;
+    };
 };
 
 export type FoldersStackParamList = {

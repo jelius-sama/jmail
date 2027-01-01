@@ -277,10 +277,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         size="sm"
                         variant="secondary"
                         onPress={() => {
-                            navigation.navigate("settings", {
-                                screen: "settingsAccounts",
-                                initial: false,
-                            });
+                            navigation.navigate("settingsAccounts");
                         }}
                     >
                         <Button.Label>Accounts</Button.Label>
