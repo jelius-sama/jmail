@@ -15,6 +15,8 @@ import type { ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { groupMessagesIntoThreads } from "@/src/mail";
+import type { MailThread } from "@/src/mail";
 import {
     accountsAtom,
     canLoadMoreForFilter,
@@ -29,14 +31,19 @@ import {
     selectedAccountIdAtom,
     syncAllAccounts,
 } from "@/src/state";
-import type { StoredMailMessage } from "@/src/state";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
 import { MessageRow } from "@/src/views";
+import type { MessageQuickAction } from "@/src/views";
 
-import type { MainTabParamList, RootStackParamList } from "./types";
+import { runMessageQuickAction } from "./message-quick-action";
+import type { MailStackParamList, MainTabParamList, RootStackParamList } from "./types";
 
 type HomeScreenProps = CompositeScreenProps<
-    BottomTabScreenProps<MainTabParamList, "mail">,
-    NativeStackScreenProps<RootStackParamList>
+    NativeStackScreenProps<MailStackParamList, "mailList">,
+    CompositeScreenProps<
+        BottomTabScreenProps<MainTabParamList, "mail">,
+        NativeStackScreenProps<RootStackParamList>
+    >
 >;
 
 function formatSyncTime(timestampMs: number): string {
@@ -48,7 +55,7 @@ function formatSyncTime(timestampMs: number): string {
 
 export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
-    const listRef = useRef<FlatList<StoredMailMessage>>(null);
+    const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
     useScrollToTop(listRef);
 
     const { toast } = useToast();
@@ -121,14 +128,15 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         return total;
     }, [inboxUnreadByAccount]);
 
-    const visibleMessages = useMemo<Array<StoredMailMessage>>(() => {
-        return filterMessages(
+    const visibleThreads = useMemo<Array<MailThread<StoredMailMessage>>>(() => {
+        const filtered = filterMessages(
             messages,
             selectedAccountId,
             INBOX_FOLDER_FILTER,
             searchQuery,
             serverMatchedIds,
         );
+        return groupMessagesIntoThreads(filtered);
     }, [messages, searchQuery, selectedAccountId, serverMatchedIds]);
 
     const hasMoreOlder = useMemo<boolean>(() => {
@@ -219,15 +227,27 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         });
     }
 
+    function handleCacheUpdated(
+        nextFolders: Array<StoredMailFolder>,
+        nextMessages: Array<StoredMailMessage>,
+    ): void {
+        setFolders(nextFolders);
+        setMessages(nextMessages);
+    }
+
     function handleMessagePress(message: StoredMailMessage): void {
-        toast.show({
-            variant: "default",
-            label: message.subject,
-            description: "Message viewer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+        navigation.navigate("message", {
+            messageId: message.id,
+            subject: message.subject,
+        });
+    }
+
+    function handleQuickAction(action: MessageQuickAction, message: StoredMailMessage): void {
+        void runMessageQuickAction(action, message, {
+            accounts,
+            folders,
+            toast,
+            onCacheUpdated: handleCacheUpdated,
         });
     }
 
@@ -386,10 +406,10 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
 
             <FlatList
                 ref={listRef}
-                data={visibleMessages}
-                keyExtractor={(item) => item.id}
+                data={visibleThreads}
+                keyExtractor={(item) => item.threadId}
                 contentContainerClassName={
-                    visibleMessages.length === 0 ? "flex-1 justify-center px-6 pb-24" : "pb-24"
+                    visibleThreads.length === 0 ? "flex-1 justify-center px-6 pb-24" : "pb-24"
                 }
                 onEndReachedThreshold={0.4}
                 onEndReached={handleLoadMore}
@@ -404,14 +424,19 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                     />
                 }
                 renderItem={({ item }) => {
-                    const color = accountColorById.get(item.accountId);
+                    const color = accountColorById.get(item.latestMessage.accountId);
                     const badgeColor = color !== undefined ? color : accent;
                     return (
                         <MessageRow
-                            message={item}
+                            message={item.latestMessage}
                             accountColor={badgeColor}
                             nowMs={referenceNowMs}
+                            threadCount={item.count}
+                            hasUnread={item.unreadCount > 0}
+                            hasFlagged={item.hasFlagged}
+                            hasAttachment={item.hasAttachmentHint}
                             onPress={handleMessagePress}
+                            onAction={handleQuickAction}
                         />
                     );
                 }}

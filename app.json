@@ -36,7 +36,10 @@
                         "backgroundColor": "#181825"
                     }
                 }
-            ]
+            ],
+            "expo-sharing",
+            "expo-background-task",
+            "react-native-quick-crypto"
         ]
     }
 }

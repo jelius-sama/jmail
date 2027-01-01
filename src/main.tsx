@@ -13,73 +13,252 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
 import { HeroUINativeProvider, useThemeColor } from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 import { AppState } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 
+import { startImapIdleWatcher } from "@/src/mail";
+import type { ImapIdleHandle } from "@/src/mail";
 import {
     FolderMessagesScreen,
     FoldersScreen,
     HomeScreen,
+    MessageScreen,
     OnboardingScreen,
     SettingsScreen,
 } from "@/src/screen";
-import type { FoldersStackParamList, MainTabParamList, RootStackParamList } from "@/src/screen";
+import type {
+    FoldersStackParamList,
+    MailStackParamList,
+    MainTabParamList,
+    RootStackParamList,
+} from "@/src/screen";
 import {
     accountsAtom,
+    getAccountCredentials,
     hasAccountAtom,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    PREFETCH_BATCH_LIMIT,
+    PREFETCH_MAX_SIZE_BYTES,
+    prefetchRecentMessageBodies,
+    registerBackgroundSyncAsync,
     shouldRunAutoSync,
     syncAllAccounts,
     themePreferenceAtom,
+    unregisterBackgroundSyncAsync,
 } from "@/src/state";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
 
 Uniwind.setTheme("dark");
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
+const MailStack = createNativeStackNavigator<MailStackParamList>();
 const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
+
+const IDLE_FALLBACK_POLL_MS = 2 * 60 * 1000;
 
 function MailSyncController(): null {
     const accounts = useAtomValue(accountsAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
     const setSyncStatus = useSetAtom(mailSyncStatusAtom);
+    const idleHandlesRef = useRef<Array<ImapIdleHandle>>([]);
+    const fallbackPollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const unsupportedIdleIdsRef = useRef<Set<string>>(new Set());
 
     useEffect(() => {
         if (accounts.length === 0) {
+            void unregisterBackgroundSyncAsync();
             return;
         }
 
-        function runSync(): void {
+        void registerBackgroundSyncAsync();
+
+        let disposed = false;
+        let isForeground = AppState.currentState === "active";
+
+        function stopFallbackPolling(): void {
+            if (fallbackPollTimerRef.current !== null) {
+                clearInterval(fallbackPollTimerRef.current);
+                fallbackPollTimerRef.current = null;
+            }
+        }
+
+        function stopIdleWatchers(): void {
+            stopFallbackPolling();
+
+            for (const handle of idleHandlesRef.current) {
+                handle.stop();
+            }
+
+            idleHandlesRef.current = [];
+        }
+
+        function onCacheUpdated(
+            nextFolders: Array<StoredMailFolder>,
+            nextMessages: Array<StoredMailMessage>,
+        ): void {
+            if (!disposed) {
+                setFolders(nextFolders);
+                setMessages(nextMessages);
+            }
+        }
+
+        function runSyncAndPrefetch(): void {
             void syncAllAccounts(accounts, "background", {
-                onStatusChange: setSyncStatus,
-                onCacheUpdated(nextFolders, nextMessages): void {
-                    setFolders(nextFolders);
-                    setMessages(nextMessages);
+                onStatusChange(status): void {
+                    if (!disposed) {
+                        setSyncStatus(status);
+                    }
                 },
+                onCacheUpdated(nextFolders, nextMessages): void {
+                    if (!disposed) {
+                        setFolders(nextFolders);
+                        setMessages(nextMessages);
+                    }
+                },
+            }).then(function afterSync(): void {
+                if (disposed || !isForeground) {
+                    return;
+                }
+
+                void prefetchRecentMessageBodies(accounts, onCacheUpdated, {
+                    limitPerAccount: PREFETCH_BATCH_LIMIT,
+                    maxSizeBytes: PREFETCH_MAX_SIZE_BYTES,
+                    isCancelled(): boolean {
+                        return disposed || !isForeground;
+                    },
+                });
             });
         }
 
-        runSync();
+        function ensureFallbackPolling(): void {
+            if (
+                disposed ||
+                !isForeground ||
+                fallbackPollTimerRef.current !== null ||
+                unsupportedIdleIdsRef.current.size === 0
+            ) {
+                return;
+            }
+
+            fallbackPollTimerRef.current = setInterval(() => {
+                if (!disposed && isForeground) {
+                    runSyncAndPrefetch();
+                }
+            }, IDLE_FALLBACK_POLL_MS);
+        }
+
+        function startIdleWatchers(): void {
+            stopIdleWatchers();
+
+            if (disposed || !isForeground) {
+                return;
+            }
+
+            for (const account of accounts) {
+                if (unsupportedIdleIdsRef.current.has(account.id)) {
+                    ensureFallbackPolling();
+                    continue;
+                }
+
+                void getAccountCredentials(account).then(function onCreds(credentials): void {
+                    if (disposed || !isForeground || credentials === null) {
+                        return;
+                    }
+
+                    const handle = startImapIdleWatcher(
+                        {
+                            host: account.imapHost,
+                            port: account.imapPort,
+                            security: account.imapSecurity,
+                            username: account.imapUsername,
+                            password: credentials.imapPassword,
+                        },
+                        "INBOX",
+                        {
+                            onMailboxChanged(): void {
+                                if (!disposed && isForeground) {
+                                    runSyncAndPrefetch();
+                                }
+                            },
+                            onUnsupported(): void {
+                                unsupportedIdleIdsRef.current.add(account.id);
+                                ensureFallbackPolling();
+                            },
+                        },
+                    );
+                    idleHandlesRef.current.push(handle);
+                });
+            }
+        }
+
+        runSyncAndPrefetch();
+        startIdleWatchers();
 
         const subscription = AppState.addEventListener("change", (nextState) => {
-            if (nextState === "active" && shouldRunAutoSync(Date.now())) {
-                runSync();
+            if (nextState === "active") {
+                isForeground = true;
+                startIdleWatchers();
+
+                if (shouldRunAutoSync(Date.now())) {
+                    runSyncAndPrefetch();
+                }
+            } else {
+                isForeground = false;
+                stopIdleWatchers();
             }
         });
 
         return function cleanup(): void {
+            disposed = true;
+            isForeground = false;
+            stopIdleWatchers();
             subscription.remove();
         };
     }, [accounts, setFolders, setMessages, setSyncStatus]);
 
     return null;
+}
+
+function MailNavigator(): ReactElement {
+    const [background, surface, foreground] = useThemeColor([
+        "background",
+        "surface",
+        "foreground",
+    ]);
+
+    return (
+        <MailStack.Navigator
+            initialRouteName="mailList"
+            screenOptions={{
+                headerStyle: { backgroundColor: surface },
+                headerTintColor: foreground,
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: background },
+            }}
+        >
+            <MailStack.Screen
+                name="mailList"
+                component={HomeScreen}
+                options={{ headerShown: false }}
+            />
+            <MailStack.Screen
+                name="message"
+                component={MessageScreen}
+                options={{
+                    title: "",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
+        </MailStack.Navigator>
+    );
 }
 
 function FoldersNavigator(): ReactElement {
@@ -112,6 +291,14 @@ function FoldersNavigator(): ReactElement {
                     headerBackButtonDisplayMode: "minimal",
                 })}
             />
+            <FoldersStack.Screen
+                name="message"
+                component={MessageScreen}
+                options={{
+                    title: "",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
         </FoldersStack.Navigator>
     );
 }
@@ -139,7 +326,7 @@ function MainTabs(): ReactElement {
         >
             <Tab.Screen
                 name="mail"
-                component={HomeScreen}
+                component={MailNavigator}
                 options={{
                     title: "Mail",
                     tabBarIcon({ focused, color, size }) {
@@ -207,6 +394,12 @@ function AppNavigator(): ReactElement {
     useEffect(() => {
         Uniwind.setTheme(preference);
     }, [preference]);
+
+    useEffect(() => {
+        if (!hasAccount) {
+            void unregisterBackgroundSyncAsync();
+        }
+    }, [hasAccount]);
 
     const navigationTheme = useMemo<Theme>(() => {
         const baseTheme = isDark ? DarkTheme : DefaultTheme;

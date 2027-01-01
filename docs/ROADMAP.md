@@ -37,17 +37,17 @@ defined in `src/state/settings.ts`:
 
 ## Message viewer
 
-- Fetch and parse full MIME message bodies (plain text, sanitized HTML, and
-  multipart attachments).
-- Populate and cache message `snippet` previews during sync so Inbox rows show a
-  body preview line alongside the subject.
-- Wire `src/mail/colorize.ts` to syntax-colorize git patches,
-  `message/delivery-status`, and `message/rfc822` parts.
-- Render `text/calendar` invites.
-- Attachment viewing, saving, and sharing.
-- Message actions synced back to IMAP: mark read/unread (`\Seen`), star/flag
-  (`\Flagged`), archive, move to folder, delete/expunge, reply, and forward.
-- OpenPGP signature verification status and encrypted message decryption.
+Implemented: HTML/plain toggle with sandboxed CSP WebView and remote-image
+blocking, `text/calendar` cards, `src/mail/colorize.ts` git-patch colorizing,
+attachment saving/sharing, context-aware top actions (Archive/Unarchive,
+Restore/Delete forever) with long-press tooltips, animated expandable header
+details, multi-message thread cards with jump buttons, body prefetching and
+snippets, OpenPGP/WKD signature verification, and PGP/MIME decryption with
+`expo-secure-store` passphrase persistence. Remaining follow-ups:
+
+- Populate `snippet` previews proactively during initial header sync (currently
+  populated when a message body is prefetched or opened).
+- Wire **Reply** and **Forward** buttons to the Compose screen once built.
 
 ## Compose
 
@@ -71,28 +71,38 @@ defined in `src/state/settings.ts`:
 
 ## Inbox & Folders improvements
 
+Implemented: pagination for older messages beyond the initial 50-message sync
+window, structured local + server-side IMAP `SEARCH`, pooled IMAP sessions
+(direct `SELECT` without redundant `STATUS`), `IMAP IDLE` push with 2-minute
+polling fallback, `expo-background-task` periodic background sync, sequential
+recent-body prefetching, folder-scoped thread grouping (`Message-ID` /
+`In-Reply-To` with strict `Re:`/`Fwd:` fallback), and anchored HeroUI dropdown
+context menus on message rows. Remaining follow-ups:
+
 - On-demand header sync when opening non-special/custom folders inside the
   `Folders` tab (currently only special-use folders sync headers).
-- Pagination to load older messages beyond the initial 50-message sync window.
 - Folder-scoped pull-to-refresh (refresh only the open folder/account instead
   of syncing every account).
 - Swipe actions on message rows (archive, delete, mark read, star).
-- Conversation/thread grouping using `Message-ID`, `In-Reply-To`, and
-  `References`.
-- Server-side IMAP `SEARCH` option in addition to local SQLite filtering.
-- `IMAP IDLE` / smarter periodic sync while the app is open.
+- Fetch and index `References` headers alongside `In-Reply-To` for multi-hop
+  threading.
 
 ## OpenPGP engine
 
-- Integrate `openpgp.js` (or compatible React Native crypto backend) for key
-  parsing, key ID/fingerprint extraction on import, signing, verification,
-  encryption, and decryption.
+Implemented: `openpgp` v6 backed by `react-native-quick-crypto`
+(Nitro/OpenSSL JSI WebCrypto), `web-streams-polyfill` for GPG/aerc ZIP/ZLIB
+payload decompression, Hermes `PacketList` `concat`/`slice` compatibility patch,
+WKD lookup (direct + advanced), inline/MIME signature verification, PGP/MIME
+decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
+
+- Outgoing message signing and encryption in Compose.
+- Key inspection UI (fingerprint, user IDs, expiry) and key import validation.
 - Encrypted-at-rest key storage for keys exceeding Android Keystore size limits.
 
 ## Platform, storage, and releases
 
 - **SQLite migrations:** centralized versioned migrations (`schema_meta` table,
-  starting at `SCHEMA_VERSION = 1` in `src/utils/database.ts`, kept separate
+  currently at `SCHEMA_VERSION = 2` in `src/utils/database.ts`, kept separate
   from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
   bump the version when adding new tables or columns.
 - **Notifications:** FOSS-friendly new-mail notifications on Android (no

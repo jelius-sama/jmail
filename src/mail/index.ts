@@ -3,9 +3,20 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+export { parseCalendarEvent } from "./calendar";
+export type { CalendarEvent } from "./calendar";
 export { colorizePlainTextEmail } from "./colorize";
 export type { ColorizedLine, ColorizedLineKind } from "./colorize";
+export {
+    buildSandboxedEmailDocument,
+    detectRemoteImagesInHtml,
+    sanitizeEmailHtml,
+    stripHtmlToPlainText,
+} from "./html-email";
+export type { HtmlEmailRenderOptions } from "./html-email";
 export { createTcpImapTransport } from "./imap";
+export { startImapIdleWatcher } from "./imap-idle";
+export type { ImapIdleCallbacks, ImapIdleHandle } from "./imap-idle";
 export { openLineSocket } from "./line-socket";
 export type { LineSocket } from "./line-socket";
 export {
@@ -16,6 +27,33 @@ export {
     parseHeaderDate,
 } from "./mime-headers";
 export type { ParsedAddress } from "./mime-headers";
+export {
+    detectPgpEncryptedInMessage,
+    isPgpControlAttachment,
+    parseFullEmailMessage,
+} from "./mime-parser";
+export type {
+    DetectedPgpEncryption,
+    ParsedAttachment,
+    ParsedEmailContent,
+    ParsedPgpSignatureInfo,
+} from "./mime-parser";
+export {
+    decodeBase64ToUint8Array,
+    decryptPgpEncryptedMessage,
+    encodeBytesToBase64,
+    formatFingerprint,
+    hasWebCryptoSubtle,
+    inspectPublicKeyBytes,
+    verifyPgpSignedContent,
+} from "./pgp";
+export type {
+    ParsedPublicKeySummary,
+    PgpDecryptResult,
+    PgpDecryptStatus,
+    PgpVerificationResult,
+    PgpVerificationStatus,
+} from "./pgp";
 export {
     buildImapSearchCriteria,
     hasActiveSearchTerms,
@@ -29,6 +67,8 @@ export type {
     SearchableMailMessage,
 } from "./search";
 export { createTcpSmtpTransport } from "./smtp";
+export { findThreadMessagesForId, groupMessagesIntoThreads } from "./threads";
+export type { MailThread, ThreadableMessage } from "./threads";
 export {
     createUnavailableImapTransport,
     createUnavailableSmtpTransport,
@@ -37,6 +77,7 @@ export {
     TransportUnavailableError,
 } from "./transport";
 export type {
+    ImapFlagPatch,
     ImapFolderSearchResult,
     ImapFolderSyncResult,
     ImapFolderSyncState,

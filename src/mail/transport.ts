@@ -83,6 +83,11 @@ export interface ImapFolderSearchResult {
     fetchedMessages: Array<ImapMessageHeader>;
 }
 
+export interface ImapFlagPatch {
+    seen: boolean | null;
+    flagged: boolean | null;
+}
+
 export function inferMailSecurity(protocol: "IMAP" | "SMTP", port: number): MailSecurity {
     if (protocol === "IMAP") {
         if (port === 143) {
@@ -139,6 +144,29 @@ export interface ImapTransport {
         cachedUids: ReadonlySet<number>,
         limit: number,
     ) => Promise<ImapFolderSearchResult>;
+    fetchMessageRaw: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        uid: number,
+    ) => Promise<string>;
+    setMessageFlags: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        uid: number,
+        patch: ImapFlagPatch,
+    ) => Promise<void>;
+    moveMessage: (
+        endpoint: MailServerEndpoint,
+        fromFolderPath: string,
+        uid: number,
+        targetFolderPath: string,
+    ) => Promise<void>;
+    deleteMessage: (
+        endpoint: MailServerEndpoint,
+        folderPath: string,
+        uid: number,
+        trashFolderPath: string | null,
+    ) => Promise<void>;
 }
 
 export interface SmtpTransport {
@@ -166,6 +194,18 @@ export function createUnavailableImapTransport(): ImapTransport {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
         searchFolder(): Promise<ImapFolderSearchResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        fetchMessageRaw(): Promise<string> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        setMessageFlags(): Promise<void> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        moveMessage(): Promise<void> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        deleteMessage(): Promise<void> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
     };

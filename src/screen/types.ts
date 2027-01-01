@@ -7,6 +7,14 @@ import type { NavigatorScreenParams } from "@react-navigation/native";
 
 import type { FolderFilter } from "@/src/state";
 
+export type MailStackParamList = {
+    mailList: undefined;
+    message: {
+        messageId: string;
+        subject: string;
+    };
+};
+
 export type FoldersStackParamList = {
     foldersList: undefined;
     folderMessages: {
@@ -14,10 +22,14 @@ export type FoldersStackParamList = {
         accountId: string | null;
         title: string;
     };
+    message: {
+        messageId: string;
+        subject: string;
+    };
 };
 
 export type MainTabParamList = {
-    mail: undefined;
+    mail: NavigatorScreenParams<MailStackParamList>;
     folders: NavigatorScreenParams<FoldersStackParamList>;
     settings: undefined;
 };

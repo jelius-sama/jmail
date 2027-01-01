@@ -150,6 +150,10 @@ function pgpPrivateKeyStorageKey(accountId: string): string {
     return `jmail.account.${accountId}.pgp.privateKey`;
 }
 
+function pgpPassphraseStorageKey(accountId: string): string {
+    return `jmail.account.${accountId}.pgp.passphrase`;
+}
+
 function mapAccountRow(row: RawAccountRow): StoredAccount {
     return {
         id: row.id,
@@ -355,6 +359,21 @@ export async function getAccountPgpPrivateKey(accountId: string): Promise<string
     return getItemAsync(pgpPrivateKeyStorageKey(accountId));
 }
 
+export async function getAccountPgpPassphrase(accountId: string): Promise<string | null> {
+    return getItemAsync(pgpPassphraseStorageKey(accountId));
+}
+
+export async function saveAccountPgpPassphrase(
+    accountId: string,
+    passphrase: string,
+): Promise<void> {
+    await setItemAsync(pgpPassphraseStorageKey(accountId), passphrase);
+}
+
+export async function clearAccountPgpPassphrase(accountId: string): Promise<void> {
+    await deleteItemAsync(pgpPassphraseStorageKey(accountId));
+}
+
 export async function deleteAccount(accountId: string): Promise<void> {
     const db = getAppDatabase();
     db.runSync(DELETE_ACCOUNT_SQL, accountId);
@@ -362,6 +381,7 @@ export async function deleteAccount(accountId: string): Promise<void> {
     await deleteItemAsync(imapPasswordKey(accountId));
     await deleteItemAsync(smtpPasswordKey(accountId));
     await deleteItemAsync(pgpPrivateKeyStorageKey(accountId));
+    await deleteItemAsync(pgpPassphraseStorageKey(accountId));
     logInfo("accounts", "Deleted mail account", JSON.stringify({ accountId }));
 }
 

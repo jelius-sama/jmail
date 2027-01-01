@@ -5,13 +5,16 @@
 
 export {
     accountsAtom,
+    clearAccountPgpPassphrase,
     deleteAccount,
     getAccountCredentials,
+    getAccountPgpPassphrase,
     getAccountPgpPrivateKey,
     hasAccountAtom,
     hasValidationErrors,
     listAccounts,
     saveAccount,
+    saveAccountPgpPassphrase,
     validateOnboardingForm,
 } from "./account";
 export type {
@@ -22,19 +25,43 @@ export type {
     StoredAccount,
 } from "./account";
 export {
+    BACKGROUND_SYNC_TASK_NAME,
+    registerBackgroundSyncAsync,
+    unregisterBackgroundSyncAsync,
+} from "./background-sync";
+export {
+    PREFETCH_BACKGROUND_BATCH_LIMIT,
+    PREFETCH_BATCH_LIMIT,
+    PREFETCH_MAX_SIZE_BYTES,
+    prefetchRecentMessageBodies,
+} from "./mail-prefetch";
+export type { PrefetchOptions } from "./mail-prefetch";
+export {
     applyAccountSyncResults,
     applyOlderMessagesResult,
     deleteMailForAccount,
+    getCachedMessageBody,
     getCachedUidsSet,
+    getCachedWkdKey,
     getFolderCacheStats,
     getFolderSyncStates,
     listMailFolders,
     listMailMessages,
+    listMessagesNeedingBodyPrefetch,
     makeMessageId,
     markFolderOldestReached,
+    removeLocalMessage,
+    saveCachedMessageBody,
+    saveCachedWkdKey,
+    updateLocalMessageFlags,
     upsertFetchedMessages,
 } from "./mail-store";
-export type { StoredMailFolder, StoredMailMessage } from "./mail-store";
+export type {
+    StoredMailFolder,
+    StoredMailMessage,
+    StoredMessageBody,
+    StoredWkdKey,
+} from "./mail-store";
 export {
     ACCOUNT_BADGE_COLORS,
     canLoadMoreForFilter,
@@ -53,6 +80,17 @@ export {
     syncAllAccounts,
 } from "./mail-sync";
 export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
+export {
+    archiveMessageAction,
+    decryptMessageAction,
+    deleteMessageAction,
+    loadMessageBody,
+    lookupSenderWkdKeyAction,
+    moveMessageToInboxAction,
+    setMessageFlagsAction,
+    verifyMessagePgpAction,
+} from "./message-actions";
+export type { DecryptedMessageResult } from "./message-actions";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,
