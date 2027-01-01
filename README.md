@@ -15,8 +15,9 @@ and SMTP accounts with OpenPGP signing.
   onboarding and stored locally (`expo-sqlite` for metadata, `expo-secure-store`
   for credentials and keys). Supports separate IMAP and SMTP credentials,
   SSL/TLS, and STARTTLS (security mode inferred from port).
-- **Theming:** Catppuccin Mocha (default dark) and Catppuccin Latte (light),
-  both with the Mauve accent, styled via Uniwind and HeroUI Native.
+- **Theming & typography:** Catppuccin Mocha (default dark) and Catppuccin
+  Latte (light), both with the Mauve accent, styled via Uniwind and HeroUI
+  Native using the bundled `Inter` typeface (`assets/fonts/`).
 - **Tabbed inbox, folders, and sync:** unified inbox, per-account filtering,
   pagination, structured local and server-side IMAP `SEARCH`, pooled IMAP
   connections, `IMAP IDLE` push (with polling fallback), background sync via
@@ -30,18 +31,19 @@ and SMTP accounts with OpenPGP signing.
   (`src/mail/wkd.ts`), native WebCrypto via `react-native-quick-crypto`,
   PGP/MIME decryption and signature verification (including `aerc`-style
   sign-then-encrypt mail), and Keychain/Keystore passphrase persistence.
-- **On-device persistence and diagnostics:** SQLite-backed state, accounts,
-  versioned schema migrations (`src/utils/database.ts`), and retained logs
-  (up to 5000 rows / 14 days).
-
-### Planned
-
 - **Compose & outgoing OpenPGP:** sending RFC 5322 / MIME mail over SMTP with
-  signing, key attachment, opportunistic encryption, drafts, and IMAP `APPEND`
-  to `copy-to`.
-- **Full Settings & Accounts UI:** per-account editing, key inspection UI,
-  clear cache, exposed defaults (`copy-to`, header caching, MIME filters), and
-  an on-device log viewer.
+  signing, key attachment, opportunistic encryption, server-synced drafts, and
+  IMAP `APPEND` to `copy-to`.
+- **Settings & Accounts UI:** per-account editing and logout, OpenPGP key
+  inspection/import/encrypted-at-rest storage, clear cache, exposed defaults
+  (`copy-to`, header caching, MIME filters), and an on-device log viewer.
+- **Local-only notifications:** unified in-repo `modules/jmail-notifications`
+  Expo module for Android and iOS (zero Firebase, Play Services, or APNs),
+  in-memory `IMAP IDLE` listening, and foreground/background/cold-start tap
+  routing.
+- **On-device persistence and diagnostics:** SQLite-backed state, accounts,
+  versioned schema migrations (`schema_meta`, `SCHEMA_VERSION = 5` in
+  `src/utils/database.ts`), and retained logs (up to 5000 rows / 14 days).
 
 ## Building and Development
 
@@ -83,8 +85,10 @@ auto-fixable ESLint issues.
 - `src/screen/` — routable screens (onboarding, home, settings, etc.).
 - `src/state/` — Jotai state, `expo-sqlite` persistence, and account storage.
 - `src/utils/` — shared helpers (`assert`, retained SQLite logger).
+- `modules/jmail-notifications/` — unified local-only Android/iOS notification module (no Firebase/APNs).
+- `plugins/` — Expo config plugins (release signing, `dependenciesInfo`).
 - `.github/workflows/staging.yml` — GitHub mirror staging build (APK + unsigned IPA).
-- `.forgejo/workflows/release.yml` — Forgejo release build (Android APK only).
+- `.forgejo/workflows/release.yml` — Forgejo release build (signed `arm64-v8a` + `armeabi-v7a` Android APKs).
 
 ## Contributing
 

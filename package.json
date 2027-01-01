@@ -69,5 +69,14 @@
         "format:check": "prettier --check .",
         "typecheck": "tsc --noEmit"
     },
+    "expo": {
+        "autolinking": {
+            "android": {
+                "buildFromSource": [
+                    ".*"
+                ]
+            }
+        }
+    },
     "private": true
 }
