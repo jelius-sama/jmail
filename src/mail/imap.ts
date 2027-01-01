@@ -47,6 +47,7 @@ interface ParsedFetchItem {
     sizeBytes: number | null;
     headersRaw: string | null;
     bodyPreviewRaw: string | null;
+    rawMessage: string | null;
 }
 
 interface MailboxSelectInfo {
@@ -129,14 +130,36 @@ export async function readTaggedResponse(
     throw new Error(`IMAP response for ${tag} exceeded ${String(MAX_UNTAGGED_LINES)} lines.`);
 }
 
-function classifyLiteralLabel(beforeLiteral: string): "headers" | "body" | "other" {
-    const tail = beforeLiteral.slice(-80).toUpperCase();
+function classifyLiteralLabel(beforeLiteral: string): "headers" | "body" | "full" | "other" {
+    const bodyMatch = /\bBODY(?:\.PEEK)?\[([^\]]*)\](?:<\d+>)?\s*\{\d+\}$/i.exec(beforeLiteral);
 
-    if (tail.includes("HEADER.FIELDS")) {
+    if (bodyMatch !== null) {
+        const section = bodyMatch[1].trim().toUpperCase();
+
+        if (section === "") {
+            return "full";
+        }
+
+        if (section === "HEADER" || section.startsWith("HEADER.FIELDS")) {
+            return "headers";
+        }
+
+        if (section === "TEXT" || section === "1" || section.startsWith("1.")) {
+            return "body";
+        }
+
+        return "other";
+    }
+
+    if (/\bRFC822\s*\{\d+\}$/i.test(beforeLiteral)) {
+        return "full";
+    }
+
+    if (/\bRFC822\.HEADER\s*\{\d+\}$/i.test(beforeLiteral)) {
         return "headers";
     }
 
-    if (tail.includes("BODY[TEXT]") || tail.includes("BODY[1")) {
+    if (/\bRFC822\.TEXT\s*\{\d+\}$/i.test(beforeLiteral)) {
         return "body";
     }
 
@@ -164,6 +187,7 @@ async function readFetchResponses(
 
         let headersRaw: string | null = null;
         let bodyPreviewRaw: string | null = null;
+        let rawMessage: string | null = null;
         let combined = line;
         let currentSegment = line;
 
@@ -182,6 +206,8 @@ async function readFetchResponses(
                 headersRaw = payload;
             } else if (kind === "body") {
                 bodyPreviewRaw = payload;
+            } else if (kind === "full") {
+                rawMessage = payload;
             }
 
             const trailer = await socket.readLine(`${step} trailer`);
@@ -189,7 +215,7 @@ async function readFetchResponses(
             currentSegment = trailer;
         }
 
-        items.push(parseFetchMetadata(combined, headersRaw, bodyPreviewRaw));
+        items.push(parseFetchMetadata(combined, headersRaw, bodyPreviewRaw, rawMessage));
     }
 
     throw new Error(`IMAP FETCH response for ${tag} exceeded ${String(MAX_UNTAGGED_LINES)} lines.`);
@@ -199,6 +225,7 @@ function parseFetchMetadata(
     metaLine: string,
     headersRaw: string | null,
     bodyPreviewRaw: string | null,
+    rawMessage: string | null,
 ): ParsedFetchItem {
     const uidMatch = /\bUID\s+(\d+)\b/i.exec(metaLine);
     const flagsMatch = /\bFLAGS\s*\(([^)]*)\)/i.exec(metaLine);
@@ -220,6 +247,7 @@ function parseFetchMetadata(
         sizeBytes: sizeMatch !== null ? Number.parseInt(sizeMatch[1], 10) : null,
         headersRaw,
         bodyPreviewRaw,
+        rawMessage,
     };
 }
 
@@ -1408,13 +1436,13 @@ export function createTcpImapTransport(): ImapTransport {
                 );
                 assertImapOk(fetchRes.status, `UID FETCH body ${folderPath}`);
 
-                const matching = fetchRes.items.find((item) => item.headersRaw !== null);
+                const matching = fetchRes.items.find((item) => item.rawMessage !== null);
 
-                if (matching === undefined || matching.headersRaw === null) {
+                if (matching === undefined || matching.rawMessage === null) {
                     throw new Error("Server returned an empty message body.");
                 }
 
-                return matching.headersRaw;
+                return matching.rawMessage;
             });
         },
 
