@@ -17,7 +17,7 @@ import {
     accountsAtom,
     canLoadMoreForFilter,
     filterMessages,
-    getAccountBadgeColor,
+    getAccountDisplayColor,
     loadMoreMessagesForFilter,
     mailFoldersAtom,
     mailMessagesAtom,
@@ -68,7 +68,7 @@ export function FolderMessagesScreen({
         const map = new Map<string, string>();
 
         accounts.forEach((account, index) => {
-            map.set(account.id, getAccountBadgeColor(index));
+            map.set(account.id, getAccountDisplayColor(account, index));
         });
 
         return map;

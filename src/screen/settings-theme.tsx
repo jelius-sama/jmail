@@ -4,11 +4,13 @@
  */
 
 import { Card, Label, ListGroup, Radio, RadioGroup, Separator } from "heroui-native";
+import { useAtom } from "jotai";
 import { Fragment } from "react";
 import type { ReactElement } from "react";
 import { ScrollView, Text, View } from "react-native";
 
-import { THEME_OPTIONS } from "@/src/state";
+import { THEME_OPTIONS, themePreferenceAtom } from "@/src/state";
+import type { ThemePreference } from "@/src/state";
 import { SettingsSection } from "@/src/views";
 
 interface SwatchItem {
@@ -32,8 +34,8 @@ const LATTE_SWATCHES: ReadonlyArray<SwatchItem> = [
     { label: "Mauve", color: "#8839ef" },
 ];
 
-function handleNoop(): void {
-    return;
+function isThemePreference(value: string): value is ThemePreference {
+    return value === "dark" || value === "light" || value === "system";
 }
 
 function PaletteStrip({
@@ -62,6 +64,14 @@ function PaletteStrip({
 }
 
 export function SettingsThemeScreen(): ReactElement {
+    const [preference, setPreference] = useAtom(themePreferenceAtom);
+
+    function handleChange(nextValue: string): void {
+        if (isThemePreference(nextValue)) {
+            setPreference(nextValue);
+        }
+    }
+
     return (
         <ScrollView
             className="flex-1 bg-background"
@@ -72,7 +82,7 @@ export function SettingsThemeScreen(): ReactElement {
                 description="Choose between Catppuccin Mocha, Latte, or follow your device setting."
             >
                 <ListGroup variant="default">
-                    <RadioGroup value="dark" onValueChange={handleNoop}>
+                    <RadioGroup value={preference} onValueChange={handleChange}>
                         {THEME_OPTIONS.map((option, index) => {
                             const isLast = index === THEME_OPTIONS.length - 1;
                             return (

@@ -12,13 +12,17 @@ export {
     getAccountPgpPrivateKey,
     hasAccountAtom,
     hasValidationErrors,
+    legacyPgpPrivateKeyStorageKey,
     listAccounts,
     saveAccount,
     saveAccountPgpPassphrase,
+    setAccountPgpKeyId,
+    updateAccount,
     validateOnboardingForm,
 } from "./account";
 export type {
     AccountCredentials,
+    AccountUpdateInput,
     OnboardingFormValues,
     OnboardingValidationErrors,
     ServerFieldErrors,
@@ -39,12 +43,14 @@ export type { PrefetchOptions } from "./mail-prefetch";
 export {
     applyAccountSyncResults,
     applyOlderMessagesResult,
+    clearAllMailCache,
     deleteMailForAccount,
     getCachedMessageBody,
     getCachedUidsSet,
     getCachedWkdKey,
     getFolderCacheStats,
     getFolderSyncStates,
+    getMailCacheStats,
     listMailFolders,
     listMailMessages,
     listMessagesNeedingBodyPrefetch,
@@ -57,6 +63,7 @@ export {
     upsertFetchedMessages,
 } from "./mail-store";
 export type {
+    MailCacheStats,
     StoredMailFolder,
     StoredMailMessage,
     StoredMessageBody,
@@ -67,6 +74,7 @@ export {
     canLoadMoreForFilter,
     filterMessages,
     getAccountBadgeColor,
+    getAccountDisplayColor,
     INBOX_FOLDER_FILTER,
     loadMoreMessagesForFilter,
     MAIL_PAGE_SIZE,
@@ -92,12 +100,32 @@ export {
 } from "./message-actions";
 export type { DecryptedMessageResult } from "./message-actions";
 export {
+    clearStoredKeyPassphrase,
+    deletePgpKey,
+    getDecryptedPrivateKeyArmored,
+    getPgpKeyByIdOrKeyId,
+    getStoredKeyPassphrase,
+    importPgpKey,
+    listPgpKeys,
+    migrateLegacyPgpKeysAsync,
+    pgpKeysAtom,
+    saveStoredKeyPassphrase,
+} from "./pgp-keys";
+export type { ImportPgpKeyOptions, PgpKeyKind, PgpKeySource, StoredPgpKey } from "./pgp-keys";
+export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,
     DEFAULT_MIME_FILTERS,
+    DEFAULT_WKD_SETTINGS,
     mailSettingsAtom,
 } from "./settings";
-export type { AccountDefaults, MailSettings, MimeFilterAction, MimeFilters } from "./settings";
+export type {
+    AccountDefaults,
+    MailSettings,
+    MimeFilterAction,
+    MimeFilters,
+    WkdSettings,
+} from "./settings";
 export { createSQLiteJSONStorage, sqliteStorage } from "./storage";
 export { THEME_OPTIONS, themePreferenceAtom } from "./theme";
 export type { ThemeOption, ThemePreference } from "./theme";

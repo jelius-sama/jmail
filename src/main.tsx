@@ -49,9 +49,12 @@ import {
     accountsAtom,
     getAccountCredentials,
     hasAccountAtom,
+    listPgpKeys,
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    migrateLegacyPgpKeysAsync,
+    pgpKeysAtom,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
     prefetchRecentMessageBodies,
@@ -72,6 +75,30 @@ const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
 const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 
 const IDLE_FALLBACK_POLL_MS = 2 * 60 * 1000;
+
+function PgpKeyMigrationController(): null {
+    const setAccounts = useSetAtom(accountsAtom);
+    const setPgpKeys = useSetAtom(pgpKeysAtom);
+
+    useEffect(() => {
+        let disposed = false;
+
+        void migrateLegacyPgpKeysAsync().then(function afterMigration(result): void {
+            if (disposed || result.migratedCount === 0) {
+                return;
+            }
+
+            setAccounts(result.updatedAccounts);
+            setPgpKeys(listPgpKeys());
+        });
+
+        return function cleanup(): void {
+            disposed = true;
+        };
+    }, [setAccounts, setPgpKeys]);
+
+    return null;
+}
 
 function MailSyncController(): null {
     const accounts = useAtomValue(accountsAtom);
@@ -543,6 +570,7 @@ function AppNavigator(): ReactElement {
 
     return (
         <NavigationContainer key={hasAccount ? "signed-in" : "signed-out"} theme={navigationTheme}>
+            <PgpKeyMigrationController />
             {hasAccount ? <MailSyncController /> : null}
             <Stack.Navigator
                 initialRouteName={hasAccount ? "main" : "onboarding"}

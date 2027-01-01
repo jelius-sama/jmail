@@ -14,7 +14,12 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { accountsAtom, getAccountBadgeColor, mailFoldersAtom, mailMessagesAtom } from "@/src/state";
+import {
+    accountsAtom,
+    getAccountDisplayColor,
+    mailFoldersAtom,
+    mailMessagesAtom,
+} from "@/src/state";
 import type { FolderFilter, StoredMailFolder } from "@/src/state";
 
 import type { FoldersStackParamList } from "./types";
@@ -192,7 +197,7 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
                 }}
             >
                 {accounts.map((account, index) => {
-                    const badgeColor = getAccountBadgeColor(index);
+                    const badgeColor = getAccountDisplayColor(account, index);
                     const accountFolders = foldersByAccount.get(account.id);
                     const resolvedFolders = accountFolders !== undefined ? accountFolders : [];
 

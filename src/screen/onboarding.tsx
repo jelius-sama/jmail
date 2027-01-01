@@ -26,12 +26,18 @@ import {
     createTcpImapTransport,
     createTcpSmtpTransport,
     formatMailSecurity,
+    hasWebCryptoSubtle,
     inferMailSecurity,
 } from "@/src/mail";
 import {
     accountsAtom,
     hasValidationErrors,
+    importPgpKey,
+    listAccounts,
+    listPgpKeys,
+    pgpKeysAtom,
     saveAccount,
+    setAccountPgpKeyId,
     validateOnboardingForm,
 } from "@/src/state";
 import type { OnboardingValidationErrors } from "@/src/state";
@@ -86,6 +92,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
     const setAccounts = useSetAtom(accountsAtom);
+    const setPgpKeys = useSetAtom(pgpKeysAtom);
 
     const canGoBack = navigation.canGoBack();
 
@@ -227,8 +234,26 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
             });
 
             stage = "SAVE";
-            const savedAccount = await saveAccount(formValues);
-            setAccounts((previous) => [...previous, savedAccount]);
+            const storeEncryptedInDb =
+                formValues.pgpPrivateKeyArmored !== null && hasWebCryptoSubtle();
+            const savedAccount = await saveAccount(
+                storeEncryptedInDb ? { ...formValues, pgpPrivateKeyArmored: null } : formValues,
+            );
+
+            if (storeEncryptedInDb && formValues.pgpPrivateKeyArmored !== null) {
+                const imported = await importPgpKey({
+                    armored: formValues.pgpPrivateKeyArmored,
+                    binary: null,
+                    label: `${savedAccount.label} signing key`,
+                    source: "import",
+                    sourceUrl: null,
+                });
+                setAccountPgpKeyId(savedAccount.id, imported.keyId);
+                setPgpKeys(listPgpKeys());
+                setAccounts(listAccounts());
+            } else {
+                setAccounts((previous) => [...previous, savedAccount]);
+            }
 
             toast.show({
                 variant: "success",

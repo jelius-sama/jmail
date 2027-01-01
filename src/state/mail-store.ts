@@ -960,6 +960,46 @@ export function applyAccountSyncResults(
     });
 }
 
+export interface MailCacheStats {
+    folderCount: number;
+    messageCount: number;
+    bodyCount: number;
+    estimatedBytes: number;
+}
+
+export function getMailCacheStats(): MailCacheStats {
+    const db = getMailDatabase();
+    const folderRow = db.getFirstSync<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM mail_folders;",
+    );
+    const messageRow = db.getFirstSync<{ count: number; bytes: number | null }>(
+        "SELECT COUNT(*) AS count, SUM(LENGTH(CAST(subject AS BLOB)) + LENGTH(CAST(snippet AS BLOB)) + LENGTH(CAST(from_address AS BLOB)) + LENGTH(CAST(to_addresses AS BLOB))) AS bytes FROM mail_messages;",
+    );
+    const bodyRow = db.getFirstSync<{ count: number; bytes: number | null }>(
+        "SELECT COUNT(*) AS count, SUM(COALESCE(LENGTH(CAST(text_body AS BLOB)), 0) + COALESCE(LENGTH(CAST(html_body AS BLOB)), 0) + LENGTH(CAST(attachments_json AS BLOB)) + LENGTH(CAST(inline_cids_json AS BLOB))) AS bytes FROM message_bodies;",
+    );
+
+    const messageBytes = messageRow !== null && messageRow.bytes !== null ? messageRow.bytes : 0;
+    const bodyBytes = bodyRow !== null && bodyRow.bytes !== null ? bodyRow.bytes : 0;
+
+    return {
+        folderCount: folderRow !== null ? folderRow.count : 0,
+        messageCount: messageRow !== null ? messageRow.count : 0,
+        bodyCount: bodyRow !== null ? bodyRow.count : 0,
+        estimatedBytes: messageBytes + bodyBytes,
+    };
+}
+
+export function clearAllMailCache(): void {
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function clearMailCache(): void {
+        db.runSync("DELETE FROM message_bodies;");
+        db.runSync("DELETE FROM mail_messages;");
+        db.runSync("DELETE FROM mail_folders;");
+    });
+}
+
 export function deleteMailForAccount(accountId: string): void {
     const db = getMailDatabase();
 

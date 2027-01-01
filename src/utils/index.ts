@@ -5,5 +5,15 @@
 
 export { assert } from "./assert";
 export { APP_DATABASE_NAME, getAppDatabase, SCHEMA_VERSION } from "./database";
-export { clearLogs, getLogs, logDebug, logError, logInfo, logWarn } from "./logger";
+export {
+    clearLogs,
+    formatLogsForExport,
+    getLogCount,
+    getLogs,
+    getLogsByLevel,
+    logDebug,
+    logError,
+    logInfo,
+    logWarn,
+} from "./logger";
 export type { LogEntry, LogLevel } from "./logger";

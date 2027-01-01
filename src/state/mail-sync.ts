@@ -74,6 +74,14 @@ export function getAccountBadgeColor(index: number): string {
     return ACCOUNT_BADGE_COLORS[index % ACCOUNT_BADGE_COLORS.length];
 }
 
+export function getAccountDisplayColor(account: StoredAccount, index: number): string {
+    if (account.badgeColor !== null && account.badgeColor.trim().length > 0) {
+        return account.badgeColor;
+    }
+
+    return getAccountBadgeColor(index);
+}
+
 function compareByDateReceivedDesc(a: StoredMailMessage, b: StoredMailMessage): number {
     if (b.dateMs !== a.dateMs) {
         return b.dateMs - a.dateMs;
