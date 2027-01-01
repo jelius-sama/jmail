@@ -20,6 +20,19 @@ export type { ImapIdleCallbacks, ImapIdleHandle } from "./imap-idle";
 export { openLineSocket } from "./line-socket";
 export type { LineSocket } from "./line-socket";
 export {
+    assembleRfc5322Message,
+    buildMimeContentEntity,
+    buildPublicKeyAttachment,
+    encodeHeaderValue,
+    formatRfc5322Date,
+    generateMessageId,
+    parseRecipientAddresses,
+    wrapBase64,
+    wrapPgpEncryptedEntity,
+    wrapPgpSignedEntity,
+} from "./mime-builder";
+export type { BuiltMimeEntity, ComposeHeaderInput, OutgoingAttachment } from "./mime-builder";
+export {
     decodeMimeEncodedWords,
     hasAttachmentContentType,
     parseAddress,
@@ -42,10 +55,12 @@ export {
     decodeBase64ToUint8Array,
     decryptPgpEncryptedMessage,
     encodeBytesToBase64,
+    encryptPgpMimeContent,
     formatFingerprint,
     hasWebCryptoSubtle,
     inspectPgpKeyInput,
     inspectPublicKeyBytes,
+    signPgpMimeContent,
     verifyPgpSignedContent,
     verifyPrivateKeyPassphrase,
 } from "./pgp";
@@ -55,8 +70,10 @@ export type {
     ParsedPublicKeySummary,
     PgpDecryptResult,
     PgpDecryptStatus,
+    PgpOutgoingResult,
     PgpVerificationResult,
     PgpVerificationStatus,
+    RecipientPublicKeyInput,
 } from "./pgp";
 export {
     buildImapSearchCriteria,
@@ -95,6 +112,7 @@ export type {
     ImapTransport,
     MailSecurity,
     MailServerEndpoint,
+    SmtpOutgoingMessage,
     SmtpTransport,
 } from "./transport";
 export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "./wkd";

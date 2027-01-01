@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Jelius Basumatary <personal@jelius.dev>
  */
 
+export { ComposeScreen } from "./compose";
 export { FolderMessagesScreen } from "./folder-messages";
 export { FoldersScreen } from "./folders";
 export { HomeScreen } from "./home";
@@ -18,6 +19,8 @@ export { SettingsSyncedMailScreen } from "./settings-synced-mail";
 export { SettingsThemeScreen } from "./settings-theme";
 export { SettingsWkdScreen } from "./settings-wkd";
 export type {
+    ComposeMode,
+    ComposeScreenParams,
     FoldersStackParamList,
     MailStackParamList,
     MainTabParamList,
