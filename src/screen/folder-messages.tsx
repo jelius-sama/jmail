@@ -4,20 +4,27 @@
  */
 
 import { Ionicons } from "@expo/vector-icons";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
+import { useNavigation } from "@react-navigation/native";
+import type {
+    NativeStackNavigationProp,
+    NativeStackScreenProps,
+} from "@react-navigation/native-stack";
+import { Button, Card, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 
 import { groupMessagesIntoThreads } from "@/src/mail";
 import type { MailThread } from "@/src/mail";
 import {
     accountsAtom,
     canLoadMoreForFilter,
+    deleteDraft,
+    draftsAtom,
     filterMessages,
     getAccountDisplayColor,
+    listDrafts,
     loadMoreMessagesForFilter,
     mailFoldersAtom,
     mailMessagesAtom,
@@ -25,12 +32,12 @@ import {
     searchServerForFilter,
     syncAllAccounts,
 } from "@/src/state";
-import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
+import type { StoredDraft, StoredMailFolder, StoredMailMessage } from "@/src/state";
 import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
 import { runMessageQuickAction } from "./message-quick-action";
-import type { FoldersStackParamList } from "./types";
+import type { FoldersStackParamList, RootStackParamList } from "./types";
 
 type FolderMessagesScreenProps = NativeStackScreenProps<FoldersStackParamList, "folderMessages">;
 
@@ -40,10 +47,12 @@ export function FolderMessagesScreen({
 }: FolderMessagesScreenProps): ReactElement {
     const { filter, accountId } = route.params;
     const { toast } = useToast();
+    const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
     const accounts = useAtomValue(accountsAtom);
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
+    const [drafts, setDrafts] = useAtom(draftsAtom);
     const [syncStatus, setSyncStatus] = useAtom(mailSyncStatusAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
@@ -73,6 +82,59 @@ export function FolderMessagesScreen({
 
         return map;
     }, [accounts]);
+
+    const isDraftsFolder = filter.kind === "special" && filter.special === "drafts";
+
+    const visibleDrafts = useMemo<Array<StoredDraft>>(() => {
+        if (!isDraftsFolder) {
+            return [];
+        }
+
+        const q = searchQuery.trim().toLowerCase();
+
+        return drafts.filter((draft) => {
+            if (accountId !== null && draft.accountId !== accountId) {
+                return false;
+            }
+
+            if (q.length === 0) {
+                return true;
+            }
+
+            return (
+                draft.subject.toLowerCase().includes(q) ||
+                draft.toText.toLowerCase().includes(q) ||
+                draft.body.toLowerCase().includes(q)
+            );
+        });
+    }, [accountId, drafts, isDraftsFolder, searchQuery]);
+
+    function handleOpenDraft(draft: StoredDraft): void {
+        rootNavigation.navigate("compose", {
+            mode: draft.mode,
+            draftId: draft.id,
+            accountId: draft.accountId,
+            to: null,
+            cc: null,
+            subject: null,
+            body: null,
+            inReplyTo: null,
+        });
+    }
+
+    function handleDeleteDraft(draft: StoredDraft): void {
+        Alert.alert("Delete draft?", "Permanently remove this saved draft from this device.", [
+            { text: "Cancel", style: "cancel" },
+            {
+                text: "Delete",
+                style: "destructive",
+                onPress(): void {
+                    deleteDraft(draft.id);
+                    setDrafts(listDrafts());
+                },
+            },
+        ]);
+    }
 
     const visibleThreads = useMemo<Array<MailThread<StoredMailMessage>>>(() => {
         const filtered = filterMessages(messages, accountId, filter, searchQuery, serverMatchedIds);
@@ -255,7 +317,9 @@ export function FolderMessagesScreen({
                 data={visibleThreads}
                 keyExtractor={(item) => item.threadId}
                 contentContainerClassName={
-                    visibleThreads.length === 0 ? "flex-1 justify-center px-6 pb-8" : "pb-8"
+                    visibleThreads.length === 0 && visibleDrafts.length === 0
+                        ? "flex-1 justify-center px-6 pb-8"
+                        : "pb-8"
                 }
                 onEndReachedThreshold={0.4}
                 onEndReached={handleLoadMore}
@@ -286,6 +350,77 @@ export function FolderMessagesScreen({
                         />
                     );
                 }}
+                ListHeaderComponent={
+                    visibleDrafts.length > 0 ? (
+                        <View className="gap-2 border-b border-border px-4 pt-3 pb-4">
+                            <Text className="text-xs font-semibold tracking-wide text-accent">
+                                Saved drafts ({String(visibleDrafts.length)})
+                            </Text>
+                            {visibleDrafts.map((draft) => {
+                                const color = accountColorById.get(draft.accountId);
+                                const badgeColor = color !== undefined ? color : accent;
+                                const titleText =
+                                    draft.subject.trim().length > 0
+                                        ? draft.subject.trim()
+                                        : "(No subject)";
+                                const recipientText =
+                                    draft.toText.trim().length > 0
+                                        ? draft.toText.trim()
+                                        : "No recipient";
+                                const snippetText = draft.body.replace(/\s+/g, " ").trim();
+                                return (
+                                    <Card key={draft.id}>
+                                        <Pressable
+                                            className="flex-row items-start gap-3 p-3.5 active:bg-surface-secondary"
+                                            onPress={() => {
+                                                handleOpenDraft(draft);
+                                            }}
+                                        >
+                                            <View
+                                                className="mt-1.5 h-2.5 w-2.5 rounded-full"
+                                                style={{ backgroundColor: badgeColor }}
+                                            />
+                                            <View className="flex-1 gap-0.5">
+                                                <Text
+                                                    numberOfLines={1}
+                                                    className="text-sm font-semibold text-foreground"
+                                                >
+                                                    {titleText}
+                                                </Text>
+                                                <Text
+                                                    numberOfLines={1}
+                                                    className="text-xs text-muted"
+                                                >
+                                                    To: {recipientText}
+                                                </Text>
+                                                {snippetText.length > 0 ? (
+                                                    <Text
+                                                        numberOfLines={1}
+                                                        className="text-xs text-muted"
+                                                    >
+                                                        {snippetText}
+                                                    </Text>
+                                                ) : null}
+                                            </View>
+                                            <Pressable
+                                                hitSlop={8}
+                                                onPress={() => {
+                                                    handleDeleteDraft(draft);
+                                                }}
+                                            >
+                                                <Ionicons
+                                                    name="trash-outline"
+                                                    size={18}
+                                                    color={muted}
+                                                />
+                                            </Pressable>
+                                        </Pressable>
+                                    </Card>
+                                );
+                            })}
+                        </View>
+                    ) : undefined
+                }
                 ListFooterComponent={
                     isLoadingMore ? (
                         <View className="flex-row items-center justify-center gap-2 py-5">
@@ -295,45 +430,47 @@ export function FolderMessagesScreen({
                     ) : undefined
                 }
                 ListEmptyComponent={
-                    <View className="items-center gap-3 py-12">
-                        <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
-                            <Ionicons
-                                name={
-                                    searchQuery.trim().length > 0
-                                        ? "search-outline"
-                                        : "folder-open-outline"
-                                }
-                                size={26}
-                                color={muted}
-                            />
+                    visibleDrafts.length > 0 ? undefined : (
+                        <View className="items-center gap-3 py-12">
+                            <View className="h-14 w-14 items-center justify-center rounded-full bg-surface">
+                                <Ionicons
+                                    name={
+                                        searchQuery.trim().length > 0
+                                            ? "search-outline"
+                                            : "folder-open-outline"
+                                    }
+                                    size={26}
+                                    color={muted}
+                                />
+                            </View>
+                            <Text className="text-center text-lg font-semibold text-foreground">
+                                {searchQuery.trim().length > 0
+                                    ? isSearchingServer
+                                        ? "Searching server..."
+                                        : "No matching messages"
+                                    : isSyncing
+                                      ? "Syncing your mailbox..."
+                                      : "No cached messages"}
+                            </Text>
+                            <Text className="text-center text-sm text-muted">
+                                {searchQuery.trim().length > 0
+                                    ? "Press Search on the keyboard to check uncached messages on the server."
+                                    : "Pull down to refresh this folder from IMAP."}
+                            </Text>
+                            {searchQuery.trim().length === 0 && !isSyncing ? (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onPress={() => {
+                                        triggerSync("background");
+                                    }}
+                                >
+                                    <Ionicons name="sync-outline" size={16} color={foreground} />
+                                    <Button.Label>Sync now</Button.Label>
+                                </Button>
+                            ) : null}
                         </View>
-                        <Text className="text-center text-lg font-semibold text-foreground">
-                            {searchQuery.trim().length > 0
-                                ? isSearchingServer
-                                    ? "Searching server..."
-                                    : "No matching messages"
-                                : isSyncing
-                                  ? "Syncing your mailbox..."
-                                  : "No cached messages"}
-                        </Text>
-                        <Text className="text-center text-sm text-muted">
-                            {searchQuery.trim().length > 0
-                                ? "Press Search on the keyboard to check uncached messages on the server."
-                                : "Pull down to refresh this folder from IMAP."}
-                        </Text>
-                        {searchQuery.trim().length === 0 && !isSyncing ? (
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onPress={() => {
-                                    triggerSync("background");
-                                }}
-                            >
-                                <Ionicons name="sync-outline" size={16} color={foreground} />
-                                <Button.Label>Sync now</Button.Label>
-                            </Button>
-                        ) : null}
-                    </View>
+                    )
                 }
             />
         </View>

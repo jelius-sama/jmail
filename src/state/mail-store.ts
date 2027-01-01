@@ -1010,5 +1010,6 @@ export function deleteMailForAccount(accountId: string): void {
         );
         db.runSync("DELETE FROM mail_messages WHERE account_id = ?;", accountId);
         db.runSync("DELETE FROM mail_folders WHERE account_id = ?;", accountId);
+        db.runSync("DELETE FROM drafts WHERE account_id = ?;", accountId);
     });
 }

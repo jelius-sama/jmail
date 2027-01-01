@@ -22,7 +22,7 @@ import {
     useThemeColor,
     useToast,
 } from "heroui-native";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { Fragment, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import {
@@ -55,28 +55,31 @@ import {
 import type { OutgoingAttachment, RecipientPublicKeyInput } from "@/src/mail";
 import {
     accountsAtom,
+    deleteDraft,
+    draftsAtom,
     getAccountCredentials,
     getAccountDisplayColor,
     getAccountPgpPassphrase,
     getAccountPgpPrivateKey,
     getCachedWkdKey,
     getDecryptedPrivateKeyArmored,
+    getDraftById,
     getPgpKeyByIdOrKeyId,
     getStoredKeyPassphrase,
+    listDrafts,
     mailFoldersAtom,
     mailSettingsAtom,
     pgpKeysAtom,
     saveAccountPgpPassphrase,
+    saveDraft,
     saveStoredKeyPassphrase,
 } from "@/src/state";
-import type { StoredAccount } from "@/src/state";
+import type { DraftSigningOverride, StoredAccount, StoredDraft } from "@/src/state";
 import { logError, logInfo, logWarn } from "@/src/utils";
 
 import type { RootStackParamList } from "./types";
 
 type ComposeScreenProps = NativeStackScreenProps<RootStackParamList, "compose">;
-
-type SigningOverride = "default" | "sign" | "none";
 
 function formatFileSize(bytes: number): string {
     if (bytes < 1024) {
@@ -110,6 +113,14 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
     const folders = useAtomValue(mailFoldersAtom);
     const mailSettings = useAtomValue(mailSettingsAtom);
     const pgpKeys = useAtomValue(pgpKeysAtom);
+    const setDrafts = useSetAtom(draftsAtom);
+
+    const [existingDraft] = useState<StoredDraft | null>(() =>
+        route.params.draftId !== null ? getDraftById(route.params.draftId) : null,
+    );
+    const [activeDraftId, setActiveDraftId] = useState<string | null>(
+        existingDraft !== null ? existingDraft.id : null,
+    );
 
     const [accent, accentForeground, foreground, muted] = useThemeColor([
         "accent",
@@ -118,20 +129,23 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
         "muted",
     ]);
 
+    const initialAccountId =
+        existingDraft !== null ? existingDraft.accountId : route.params.accountId;
+
     const defaultAccount = useMemo<StoredAccount | null>(() => {
         if (accounts.length === 0) {
             return null;
         }
 
-        if (route.params.accountId !== null) {
-            const matched = accounts.find((entry) => entry.id === route.params.accountId);
+        if (initialAccountId !== null) {
+            const matched = accounts.find((entry) => entry.id === initialAccountId);
             if (matched !== undefined) {
                 return matched;
             }
         }
 
         return accounts[0];
-    }, [accounts, route.params.accountId]);
+    }, [accounts, initialAccountId]);
 
     const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
         defaultAccount !== null ? defaultAccount.id : null,
@@ -149,20 +163,46 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
               )
             : 0;
 
-    const [toText, setToText] = useState<string>(route.params.to !== null ? route.params.to : "");
-    const [ccText, setCcText] = useState<string>(route.params.cc !== null ? route.params.cc : "");
-    const [bccText, setBccText] = useState<string>("");
+    const [toText, setToText] = useState<string>(
+        existingDraft !== null
+            ? existingDraft.toText
+            : route.params.to !== null
+              ? route.params.to
+              : "",
+    );
+    const [ccText, setCcText] = useState<string>(
+        existingDraft !== null
+            ? existingDraft.ccText
+            : route.params.cc !== null
+              ? route.params.cc
+              : "",
+    );
+    const [bccText, setBccText] = useState<string>(
+        existingDraft !== null ? existingDraft.bccText : "",
+    );
     const [showCcBcc, setShowCcBcc] = useState<boolean>(
-        route.params.cc !== null && route.params.cc.length > 0,
+        (existingDraft !== null &&
+            (existingDraft.ccText.length > 0 || existingDraft.bccText.length > 0)) ||
+            (route.params.cc !== null && route.params.cc.length > 0),
     );
     const [subject, setSubject] = useState<string>(
-        route.params.subject !== null ? route.params.subject : "",
+        existingDraft !== null
+            ? existingDraft.subject
+            : route.params.subject !== null
+              ? route.params.subject
+              : "",
     );
     const [body, setBody] = useState<string>(() =>
-        buildInitialBody(route.params.body, resolvedAccount),
+        existingDraft !== null
+            ? existingDraft.body
+            : buildInitialBody(route.params.body, resolvedAccount),
     );
-    const [attachments, setAttachments] = useState<Array<OutgoingAttachment>>([]);
-    const [signingOverride, setSigningOverride] = useState<SigningOverride>("default");
+    const [attachments, setAttachments] = useState<Array<OutgoingAttachment>>(
+        existingDraft !== null ? existingDraft.attachments : [],
+    );
+    const [signingOverride, setSigningOverride] = useState<DraftSigningOverride>(
+        existingDraft !== null ? existingDraft.signingOverride : "default",
+    );
     const [isSigningOpen, setIsSigningOpen] = useState<boolean>(false);
     const [isAccountPickerOpen, setIsAccountPickerOpen] = useState<boolean>(false);
 
@@ -201,22 +241,85 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
         attachments.length > 0 ||
         body.trim().length > 0;
 
+    const activeInReplyTo =
+        existingDraft !== null ? existingDraft.inReplyTo : route.params.inReplyTo;
+    const activeMode = existingDraft !== null ? existingDraft.mode : route.params.mode;
+
+    function handleSaveDraft(closeAfter: boolean): void {
+        if (resolvedAccount === null) {
+            toast.show({
+                variant: "danger",
+                label: "Cannot save draft",
+                description: "No account is selected.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+            return;
+        }
+
+        const saved = saveDraft({
+            id: activeDraftId,
+            accountId: resolvedAccount.id,
+            mode: activeMode,
+            toText,
+            ccText,
+            bccText,
+            subject,
+            body,
+            inReplyTo: activeInReplyTo,
+            signingOverride,
+            attachments,
+        });
+        setActiveDraftId(saved.id);
+        setDrafts(listDrafts());
+        toast.show({
+            variant: "success",
+            label: "Draft saved",
+            description: "Find it under Folders > Drafts to resume later.",
+            actionLabel: "Close",
+            onActionPress: ({ hide }) => {
+                hide();
+            },
+        });
+
+        if (closeAfter) {
+            navigation.goBack();
+        }
+    }
+
     function handleCancelPress(): void {
         if (!isDirty || isSending) {
             navigation.goBack();
             return;
         }
 
-        Alert.alert("Discard message?", "Your unsaved message will be discarded.", [
-            { text: "Keep editing", style: "cancel" },
-            {
-                text: "Discard",
-                style: "destructive",
-                onPress(): void {
-                    navigation.goBack();
+        Alert.alert(
+            activeDraftId !== null ? "Save changes to draft?" : "Save as draft?",
+            "Save this message under Folders > Drafts to resume later, or discard it.",
+            [
+                { text: "Keep editing", style: "cancel" },
+                {
+                    text: "Discard",
+                    style: "destructive",
+                    onPress(): void {
+                        if (activeDraftId !== null) {
+                            deleteDraft(activeDraftId);
+                            setDrafts(listDrafts());
+                        }
+
+                        navigation.goBack();
+                    },
                 },
-            },
-        ]);
+                {
+                    text: "Save draft",
+                    onPress(): void {
+                        handleSaveDraft(true);
+                    },
+                },
+            ],
+        );
     }
 
     async function handleAttachFile(): Promise<void> {
@@ -491,7 +594,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                     to: parsedTo.addresses,
                     cc: parsedCc.addresses,
                     subject: subject.trim(),
-                    inReplyTo: route.params.inReplyTo,
+                    inReplyTo: activeInReplyTo,
                     dateMs: Date.now(),
                 },
                 outgoingEntity,
@@ -559,6 +662,11 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                 }),
             );
 
+            if (activeDraftId !== null) {
+                deleteDraft(activeDraftId);
+                setDrafts(listDrafts());
+            }
+
             setIsPassphraseOpen(false);
             setPassphraseInput("");
 
@@ -611,17 +719,29 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                         <Text className="text-base font-medium text-foreground">Cancel</Text>
                     </Pressable>
 
-                    <Button
-                        size="sm"
-                        variant="primary"
-                        isDisabled={isSending || resolvedAccount === null}
-                        onPress={() => {
-                            void performSend(null);
-                        }}
-                    >
-                        {isSending ? <Spinner size="sm" color={accentForeground} /> : null}
-                        <Button.Label>{isSending ? "Sending..." : "Send"}</Button.Label>
-                    </Button>
+                    <View className="flex-row items-center gap-2">
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            isDisabled={isSending || !isDirty || resolvedAccount === null}
+                            onPress={() => {
+                                handleSaveDraft(false);
+                            }}
+                        >
+                            <Button.Label>Save</Button.Label>
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="primary"
+                            isDisabled={isSending || resolvedAccount === null}
+                            onPress={() => {
+                                void performSend(null);
+                            }}
+                        >
+                            {isSending ? <Spinner size="sm" color={accentForeground} /> : null}
+                            <Button.Label>{isSending ? "Sending..." : "Send"}</Button.Label>
+                        </Button>
+                    </View>
                 </View>
 
                 <ScrollView

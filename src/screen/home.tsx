@@ -254,6 +254,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     function handleComposePress(): void {
         navigation.navigate("compose", {
             mode: "new",
+            draftId: null,
             accountId: selectedAccountId,
             to: null,
             cc: null,
