@@ -46,8 +46,8 @@ multi-message thread cards with jump buttons, body prefetching and snippets,
 OpenPGP/WKD signature verification, and PGP/MIME decryption with
 `expo-secure-store` passphrase persistence. Remaining follow-ups:
 
-- Populate `snippet` previews proactively during initial header sync (currently
-  populated when a message body is prefetched or opened).
+- ~~Populate `snippet` previews proactively during initial header sync (currently
+  populated when a message body is prefetched or opened).~~
 - ~~Wire **Reply** and **Forward** buttons to the Compose screen once built.~~
 
 ## Compose
@@ -81,13 +81,13 @@ recent-body prefetching, folder-scoped thread grouping (`Message-ID` /
 `In-Reply-To` with strict `Re:`/`Fwd:` fallback), and anchored HeroUI dropdown
 context menus on message rows. Remaining follow-ups:
 
-- On-demand header sync when opening non-special/custom folders inside the
-  `Folders` tab (currently only special-use folders sync headers).
-- Folder-scoped pull-to-refresh (refresh only the open folder/account instead
-  of syncing every account).
-- Swipe actions on message rows (archive, delete, mark read, star).
-- Fetch and index `References` headers alongside `In-Reply-To` for multi-hop
-  threading.
+- ~~On-demand header sync when opening non-special/custom folders inside the
+  `Folders` tab (currently only special-use folders sync headers).~~
+- ~~Folder-scoped pull-to-refresh (refresh only the open folder/account instead
+  of syncing every account).~~
+- ~~Swipe actions on message rows (archive, delete, mark read, star).~~
+- ~~Fetch and index `References` headers alongside `In-Reply-To` for multi-hop
+  threading.~~
 
 ## OpenPGP engine
 
@@ -106,7 +106,7 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
 ## Platform, storage, and releases
 
 - **SQLite migrations:** centralized versioned migrations (`schema_meta` table,
-  currently at `SCHEMA_VERSION = 4` in `src/utils/database.ts`, kept separate
+  currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`, kept separate
   from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
   bump the version when adding new tables or columns.
 - **Notifications:** FOSS-friendly new-mail notifications on Android (no

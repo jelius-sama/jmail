@@ -54,6 +54,7 @@ export interface StoredMailMessage {
     isDraft: boolean;
     hasAttachmentHint: boolean;
     inReplyTo: string | null;
+    referencesHeader: string | null;
 }
 
 export interface StoredMessageBody {
@@ -121,6 +122,7 @@ interface RawMessageRow {
     isDraft: number;
     hasAttachmentHint: number;
     inReplyTo: string | null;
+    referencesHeader: string | null;
 }
 
 interface RawMessageBodyRow {
@@ -198,7 +200,8 @@ SELECT
     m.is_answered AS isAnswered,
     m.is_draft AS isDraft,
     m.has_attachment_hint AS hasAttachmentHint,
-    m.in_reply_to AS inReplyTo
+    m.in_reply_to AS inReplyTo,
+    m.references_header AS referencesHeader
 FROM mail_messages m
 LEFT JOIN mail_folders f
     ON f.account_id = m.account_id AND f.path = m.folder_path
@@ -225,7 +228,8 @@ SELECT
     m.is_answered AS isAnswered,
     m.is_draft AS isDraft,
     m.has_attachment_hint AS hasAttachmentHint,
-    m.in_reply_to AS inReplyTo
+    m.in_reply_to AS inReplyTo,
+    m.references_header AS referencesHeader
 FROM mail_messages m
 LEFT JOIN mail_folders f
     ON f.account_id = m.account_id AND f.path = m.folder_path
@@ -301,14 +305,16 @@ INSERT INTO mail_messages (
     is_answered,
     is_draft,
     has_attachment_hint,
-    in_reply_to
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    in_reply_to,
+    references_header
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(account_id, folder_path, uid) DO UPDATE SET
     message_id = excluded.message_id,
     from_name = excluded.from_name,
     from_address = excluded.from_address,
     to_addresses = excluded.to_addresses,
     subject = excluded.subject,
+    snippet = CASE WHEN mail_messages.snippet = '' THEN excluded.snippet ELSE mail_messages.snippet END,
     date_ms = excluded.date_ms,
     size_bytes = excluded.size_bytes,
     is_seen = excluded.is_seen,
@@ -316,7 +322,8 @@ ON CONFLICT(account_id, folder_path, uid) DO UPDATE SET
     is_answered = excluded.is_answered,
     is_draft = excluded.is_draft,
     has_attachment_hint = excluded.has_attachment_hint,
-    in_reply_to = excluded.in_reply_to;
+    in_reply_to = excluded.in_reply_to,
+    references_header = excluded.references_header;
 `;
 
 const UPDATE_MESSAGE_FLAGS_SQL = `
@@ -484,6 +491,7 @@ function mapMessageRow(row: RawMessageRow): StoredMailMessage {
         isDraft: row.isDraft === 1,
         hasAttachmentHint: row.hasAttachmentHint === 1,
         inReplyTo: row.inReplyTo,
+        referencesHeader: row.referencesHeader,
     };
 }
 
@@ -530,6 +538,7 @@ function upsertMessageHeaders(
             msg.isDraft ? 1 : 0,
             msg.hasAttachmentHint ? 1 : 0,
             msg.inReplyTo,
+            msg.referencesHeader,
         );
     }
 }
@@ -971,6 +980,114 @@ export function applyAccountSyncResults(
                      AND m.uid = drafts.remote_uid
                );`,
             accountId,
+        );
+    });
+}
+
+export function applyFolderSyncResult(
+    accountId: string,
+    result: ImapFolderSyncResult,
+    syncedAtMs: number,
+): void {
+    const db = getMailDatabase();
+
+    db.withTransactionSync(function writeSingleFolder(): void {
+        const folderPath = result.mailbox.path;
+
+        db.runSync(
+            UPSERT_FOLDER_SQL,
+            accountId,
+            folderPath,
+            result.mailbox.displayName,
+            result.mailbox.specialUse,
+            result.mailbox.delimiter,
+            result.mailbox.isSelectable ? 1 : 0,
+            result.uidValidity,
+            result.uidNext,
+            result.totalCount,
+            result.unreadCount,
+            result.syncedHeaders ? syncedAtMs : null,
+        );
+
+        if (result.syncedHeaders && (result.resetCache || result.totalCount === 0)) {
+            db.runSync(
+                "DELETE FROM message_bodies WHERE message_id IN (SELECT id FROM mail_messages WHERE account_id = ? AND folder_path = ?);",
+                accountId,
+                folderPath,
+            );
+            db.runSync(
+                "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ?;",
+                accountId,
+                folderPath,
+            );
+            db.runSync(
+                "UPDATE mail_folders SET oldest_reached = ? WHERE account_id = ? AND path = ?;",
+                result.totalCount === 0 ? 1 : 0,
+                accountId,
+                folderPath,
+            );
+        }
+
+        upsertMessageHeaders(db, accountId, folderPath, result.fetchedMessages);
+
+        for (const flagUpdate of result.flagUpdates) {
+            db.runSync(
+                UPDATE_MESSAGE_FLAGS_SQL,
+                flagUpdate.isSeen ? 1 : 0,
+                flagUpdate.isFlagged ? 1 : 0,
+                flagUpdate.isAnswered ? 1 : 0,
+                flagUpdate.isDraft ? 1 : 0,
+                accountId,
+                folderPath,
+                flagUpdate.uid,
+            );
+        }
+
+        if (result.reconciledMinUid !== null) {
+            const liveUids = new Set<number>();
+
+            for (const flagUpdate of result.flagUpdates) {
+                liveUids.add(flagUpdate.uid);
+            }
+
+            for (const msg of result.fetchedMessages) {
+                liveUids.add(msg.uid);
+            }
+
+            const cachedRows = db.getAllSync<{ uid: number }>(
+                "SELECT uid FROM mail_messages WHERE account_id = ? AND folder_path = ? AND uid >= ?;",
+                accountId,
+                folderPath,
+                result.reconciledMinUid,
+            );
+
+            for (const row of cachedRows) {
+                if (!liveUids.has(row.uid)) {
+                    const msgId = makeMessageId(accountId, folderPath, row.uid);
+                    db.runSync("DELETE FROM message_bodies WHERE message_id = ?;", msgId);
+                    db.runSync(
+                        "DELETE FROM mail_messages WHERE account_id = ? AND folder_path = ? AND uid = ?;",
+                        accountId,
+                        folderPath,
+                        row.uid,
+                    );
+                }
+            }
+        }
+
+        db.runSync(
+            `DELETE FROM drafts
+             WHERE account_id = ?
+               AND remote_folder_path = ?
+               AND remote_uid IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM mail_messages m
+                   WHERE m.account_id = drafts.account_id
+                     AND m.folder_path = drafts.remote_folder_path
+                     AND m.uid = drafts.remote_uid
+               );`,
+            accountId,
+            folderPath,
         );
     });
 }

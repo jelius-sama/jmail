@@ -55,6 +55,7 @@ export {
 export type { PrefetchOptions } from "./mail-prefetch";
 export {
     applyAccountSyncResults,
+    applyFolderSyncResult,
     applyOlderMessagesResult,
     clearAllMailCache,
     deleteMailForAccount,
@@ -99,6 +100,7 @@ export {
     selectedAccountIdAtom,
     shouldRunAutoSync,
     syncAllAccounts,
+    syncFoldersForFilter,
 } from "./mail-sync";
 export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
 export {

@@ -9,6 +9,7 @@ export interface ThreadableMessage {
     folderPath: string;
     messageId: string | null;
     inReplyTo: string | null;
+    referencesHeader: string | null;
     subject: string;
     dateMs: number;
     uid: number;
@@ -40,6 +41,36 @@ function normalizeMessageId(raw: string | null): string | null {
 
     const angleMatch = /<([^>]+)>/.exec(trimmed);
     return angleMatch !== null ? angleMatch[1].trim() : trimmed;
+}
+
+function extractMessageIds(raw: string | null): Array<string> {
+    if (raw === null) {
+        return [];
+    }
+
+    const ids: Array<string> = [];
+    const pattern = /<([^>]+)>/g;
+    let match = pattern.exec(raw);
+
+    while (match !== null) {
+        const cleaned = match[1].trim().toLowerCase();
+
+        if (cleaned.length > 0) {
+            ids.push(cleaned);
+        }
+
+        match = pattern.exec(raw);
+    }
+
+    if (ids.length === 0) {
+        const single = normalizeMessageId(raw);
+
+        if (single !== null) {
+            ids.push(single);
+        }
+    }
+
+    return ids;
 }
 
 const REPLY_FORWARD_PREFIX = /^(?:re|fwd|fw)\s*:\s*/i;
@@ -126,13 +157,22 @@ export function groupMessagesIntoThreads<T extends ThreadableMessage>(
         }
     }
 
-    // Pass 1: link explicit Message-ID / In-Reply-To relationships.
+    // Pass 1: link explicit Message-ID / In-Reply-To / References relationships.
     for (let i = 0; i < messages.length; i += 1) {
         const msg = messages[i];
+        const linkedIds: Array<string> = [];
         const replyTo = normalizeMessageId(msg.inReplyTo);
 
         if (replyTo !== null) {
-            const key = `${msg.accountId}:${replyTo}`;
+            linkedIds.push(replyTo);
+        }
+
+        for (const refId of extractMessageIds(msg.referencesHeader)) {
+            linkedIds.push(refId);
+        }
+
+        for (const linkedId of linkedIds) {
+            const key = `${msg.accountId}:${linkedId}`;
             const target = byMessageId.get(key);
 
             if (target !== undefined) {

@@ -7,7 +7,7 @@ import { openDatabaseSync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 export const APP_DATABASE_NAME = "jmail.db";
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 interface Migration {
     version: number;
@@ -268,6 +268,17 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
 
             if (!hasRemoteUid) {
                 db.execSync("ALTER TABLE drafts ADD COLUMN remote_uid INTEGER;");
+            }
+        },
+    },
+    {
+        version: 5,
+        up(db: SQLiteDatabase): void {
+            const msgColumns = db.getAllSync<TableInfoRow>("PRAGMA table_info(mail_messages);");
+            const hasReferences = msgColumns.some((column) => column.name === "references_header");
+
+            if (!hasReferences) {
+                db.execSync("ALTER TABLE mail_messages ADD COLUMN references_header TEXT;");
             }
         },
     },

@@ -401,6 +401,7 @@ export async function syncDraftToImapAsync(
                 isDraft: true,
                 hasAttachmentHint: draft.attachments.length > 0,
                 inReplyTo: draft.inReplyTo,
+                referencesHeader: draft.inReplyTo,
             },
         ]);
 
