@@ -21,6 +21,7 @@ import {
     accountsAtom,
     canLoadMoreForFilter,
     deleteDraft,
+    deleteRemoteDraftAsync,
     draftsAtom,
     filterMessages,
     getAccountDisplayColor,
@@ -123,17 +124,31 @@ export function FolderMessagesScreen({
     }
 
     function handleDeleteDraft(draft: StoredDraft): void {
-        Alert.alert("Delete draft?", "Permanently remove this saved draft from this device.", [
-            { text: "Cancel", style: "cancel" },
-            {
-                text: "Delete",
-                style: "destructive",
-                onPress(): void {
-                    deleteDraft(draft.id);
-                    setDrafts(listDrafts());
+        Alert.alert(
+            "Delete draft?",
+            draft.remoteUid !== null
+                ? "Removes this draft from this device and from IMAP Drafts."
+                : "Permanently remove this saved draft from this device.",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress(): void {
+                        deleteDraft(draft.id);
+                        setDrafts(listDrafts());
+
+                        const matchedAccount = accounts.find(
+                            (entry) => entry.id === draft.accountId,
+                        );
+
+                        if (matchedAccount !== undefined) {
+                            void deleteRemoteDraftAsync(matchedAccount, draft);
+                        }
+                    },
                 },
-            },
-        ]);
+            ],
+        );
     }
 
     const visibleThreads = useMemo<Array<MailThread<StoredMailMessage>>>(() => {
@@ -391,7 +406,8 @@ export function FolderMessagesScreen({
                                                     numberOfLines={1}
                                                     className="text-xs text-muted"
                                                 >
-                                                    To: {recipientText}
+                                                    To: {recipientText} ·{" "}
+                                                    {draft.remoteUid !== null ? "Synced" : "Local"}
                                                 </Text>
                                                 {snippetText.length > 0 ? (
                                                     <Text

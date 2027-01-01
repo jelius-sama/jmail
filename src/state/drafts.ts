@@ -6,8 +6,18 @@
 import { randomUUID } from "expo-crypto";
 import { atom } from "jotai";
 
+import {
+    assembleRfc5322Message,
+    buildMimeContentEntity,
+    createTcpImapTransport,
+    parseRecipientAddresses,
+} from "@/src/mail";
 import type { OutgoingAttachment } from "@/src/mail";
-import { getAppDatabase, logInfo } from "@/src/utils";
+import { getAppDatabase, logInfo, logWarn } from "@/src/utils";
+
+import { getAccountCredentials } from "./account";
+import type { StoredAccount } from "./account";
+import type { StoredMailFolder } from "./mail-store";
 
 export type DraftMode = "new" | "reply" | "forward";
 export type DraftSigningOverride = "default" | "sign" | "none";
@@ -24,6 +34,9 @@ export interface StoredDraft {
     inReplyTo: string | null;
     signingOverride: DraftSigningOverride;
     attachments: Array<OutgoingAttachment>;
+    remoteFolderPath: string | null;
+    remoteUidValidity: number | null;
+    remoteUid: number | null;
     updatedAt: number;
 }
 
@@ -53,6 +66,9 @@ interface RawDraftRow {
     inReplyTo: string | null;
     signingOverride: string;
     attachmentsJson: string;
+    remoteFolderPath: string | null;
+    remoteUidValidity: number | null;
+    remoteUid: number | null;
     updatedAt: number;
 }
 
@@ -69,6 +85,9 @@ SELECT
     in_reply_to AS inReplyTo,
     signing_override AS signingOverride,
     attachments_json AS attachmentsJson,
+    remote_folder_path AS remoteFolderPath,
+    remote_uid_validity AS remoteUidValidity,
+    remote_uid AS remoteUid,
     updated_at AS updatedAt
 FROM drafts
 ORDER BY updated_at DESC;
@@ -87,6 +106,9 @@ SELECT
     in_reply_to AS inReplyTo,
     signing_override AS signingOverride,
     attachments_json AS attachmentsJson,
+    remote_folder_path AS remoteFolderPath,
+    remote_uid_validity AS remoteUidValidity,
+    remote_uid AS remoteUid,
     updated_at AS updatedAt
 FROM drafts
 WHERE id = ?
@@ -106,8 +128,11 @@ INSERT INTO drafts (
     in_reply_to,
     signing_override,
     attachments_json,
+    remote_folder_path,
+    remote_uid_validity,
+    remote_uid,
     updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     account_id = excluded.account_id,
     mode = excluded.mode,
@@ -120,6 +145,12 @@ ON CONFLICT(id) DO UPDATE SET
     signing_override = excluded.signing_override,
     attachments_json = excluded.attachments_json,
     updated_at = excluded.updated_at;
+`;
+
+const UPDATE_DRAFT_REMOTE_SQL = `
+UPDATE drafts
+SET remote_folder_path = ?, remote_uid_validity = ?, remote_uid = ?
+WHERE id = ?;
 `;
 
 const DELETE_DRAFT_SQL = "DELETE FROM drafts WHERE id = ?;";
@@ -183,8 +214,40 @@ function mapDraftRow(row: RawDraftRow): StoredDraft {
         inReplyTo: row.inReplyTo,
         signingOverride: isSigningOverride(row.signingOverride) ? row.signingOverride : "default",
         attachments: parseAttachments(row.attachmentsJson),
+        remoteFolderPath: row.remoteFolderPath,
+        remoteUidValidity: row.remoteUidValidity,
+        remoteUid: row.remoteUid,
         updatedAt: row.updatedAt,
     };
+}
+
+function resolveDraftsFolderPath(
+    accountId: string,
+    folders: ReadonlyArray<StoredMailFolder>,
+): string {
+    const match = folders.find(
+        (folder) => folder.accountId === accountId && folder.specialUse === "drafts",
+    );
+    return match !== undefined ? match.path : "Drafts";
+}
+
+function buildDraftRawMessage(account: StoredAccount, draft: StoredDraft): string {
+    const parsedTo = parseRecipientAddresses(draft.toText);
+    const parsedCc = parseRecipientAddresses(draft.ccText);
+    const entity = buildMimeContentEntity(draft.body, draft.attachments);
+
+    return assembleRfc5322Message(
+        {
+            fromName: account.label,
+            fromAddress: account.email,
+            to: parsedTo.addresses,
+            cc: parsedCc.addresses,
+            subject: draft.subject.trim(),
+            inReplyTo: draft.inReplyTo,
+            dateMs: draft.updatedAt,
+        },
+        entity,
+    );
 }
 
 export function listDrafts(): Array<StoredDraft> {
@@ -206,8 +269,13 @@ export function getDraftById(draftId: string): StoredDraft | null {
 
 export function saveDraft(input: SaveDraftInput): StoredDraft {
     const id = input.id !== null ? input.id : randomUUID();
+    const existing = input.id !== null ? getDraftById(input.id) : null;
     const updatedAt = Date.now();
     const db = getAppDatabase();
+
+    const remoteFolderPath = existing !== null ? existing.remoteFolderPath : null;
+    const remoteUidValidity = existing !== null ? existing.remoteUidValidity : null;
+    const remoteUid = existing !== null ? existing.remoteUid : null;
 
     db.runSync(
         UPSERT_DRAFT_SQL,
@@ -222,6 +290,9 @@ export function saveDraft(input: SaveDraftInput): StoredDraft {
         input.inReplyTo,
         input.signingOverride,
         JSON.stringify(input.attachments),
+        remoteFolderPath,
+        remoteUidValidity,
+        remoteUid,
         updatedAt,
     );
 
@@ -239,8 +310,133 @@ export function saveDraft(input: SaveDraftInput): StoredDraft {
         inReplyTo: input.inReplyTo,
         signingOverride: input.signingOverride,
         attachments: [...input.attachments],
+        remoteFolderPath,
+        remoteUidValidity,
+        remoteUid,
         updatedAt,
     };
+}
+
+export function setDraftRemoteLocation(
+    draftId: string,
+    remoteFolderPath: string | null,
+    remoteUidValidity: number | null,
+    remoteUid: number | null,
+): void {
+    const db = getAppDatabase();
+    db.runSync(UPDATE_DRAFT_REMOTE_SQL, remoteFolderPath, remoteUidValidity, remoteUid, draftId);
+}
+
+export async function syncDraftToImapAsync(
+    account: StoredAccount,
+    draft: StoredDraft,
+    folders: ReadonlyArray<StoredMailFolder>,
+): Promise<StoredDraft> {
+    const credentials = await getAccountCredentials(account);
+
+    if (credentials === null) {
+        throw new Error(`Missing stored credentials for ${account.email}.`);
+    }
+
+    const endpoint = {
+        host: account.imapHost,
+        port: account.imapPort,
+        security: account.imapSecurity,
+        username: account.imapUsername,
+        password: credentials.imapPassword,
+    };
+    const targetFolder = resolveDraftsFolderPath(account.id, folders);
+    const rawMessage = buildDraftRawMessage(account, draft);
+    const imap = createTcpImapTransport();
+
+    const previousFolder = draft.remoteFolderPath;
+    const previousUid = draft.remoteUid;
+
+    const appendResult = await imap.appendMessage(
+        endpoint,
+        targetFolder,
+        ["\\Draft", "\\Seen"],
+        rawMessage,
+    );
+
+    // Delete the superseded server draft only after the new APPEND succeeds.
+    if (previousFolder !== null && previousUid !== null) {
+        try {
+            await imap.deleteMessage(endpoint, previousFolder, previousUid, null);
+        } catch (deleteError: unknown) {
+            const details =
+                deleteError instanceof Error ? deleteError.message : String(deleteError);
+            logWarn(
+                "drafts",
+                `Failed removing previous remote draft UID ${String(previousUid)}`,
+                details,
+            );
+        }
+    }
+
+    const nextRemoteFolder = appendResult.uid !== null ? targetFolder : null;
+    setDraftRemoteLocation(draft.id, nextRemoteFolder, appendResult.uidValidity, appendResult.uid);
+
+    logInfo(
+        "drafts",
+        "Synced draft to IMAP",
+        JSON.stringify({
+            draftId: draft.id,
+            folder: targetFolder,
+            uidValidity: appendResult.uidValidity,
+            uid: appendResult.uid,
+        }),
+    );
+
+    return {
+        ...draft,
+        remoteFolderPath: nextRemoteFolder,
+        remoteUidValidity: appendResult.uidValidity,
+        remoteUid: appendResult.uid,
+    };
+}
+
+export async function deleteRemoteDraftAsync(
+    account: StoredAccount,
+    draft: StoredDraft,
+): Promise<void> {
+    if (draft.remoteFolderPath === null || draft.remoteUid === null) {
+        return;
+    }
+
+    try {
+        const credentials = await getAccountCredentials(account);
+
+        if (credentials === null) {
+            return;
+        }
+
+        const imap = createTcpImapTransport();
+        await imap.deleteMessage(
+            {
+                host: account.imapHost,
+                port: account.imapPort,
+                security: account.imapSecurity,
+                username: account.imapUsername,
+                password: credentials.imapPassword,
+            },
+            draft.remoteFolderPath,
+            draft.remoteUid,
+            null,
+        );
+        logInfo(
+            "drafts",
+            "Deleted remote IMAP draft",
+            JSON.stringify({
+                draftId: draft.id,
+                folder: draft.remoteFolderPath,
+                uid: draft.remoteUid,
+            }),
+        );
+    } catch (error: unknown) {
+        const details = error instanceof Error ? error.message : String(error);
+        logWarn("drafts", `Failed deleting remote draft UID ${String(draft.remoteUid)}`, details);
+    }
 }
 
 export function deleteDraft(draftId: string): void {

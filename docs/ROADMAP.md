@@ -61,9 +61,8 @@ OpenPGP/WKD signature verification, and PGP/MIME decryption with
 - ~~Attach public key (`pgpAttachKey`) and opportunistic encryption
   (`pgpOpportunisticEncrypt`) using WKD/cached keys.~~
 - ~~Save sent messages to the configured `copyTo` mailbox via IMAP `APPEND`.~~
-- ~~Save and resume drafts~~ (local SQLite `drafts` table under `Folders >
-Drafts`; server-side IMAP `Drafts` sync/delete with `UIDPLUS` remains a
-  follow-up).
+- ~~Save and resume drafts (local SQLite `drafts` table under `Folders >
+Drafts`, synced and deleted on IMAP `Drafts` with `UIDPLUS` / `APPENDUID`).~~
 
 ## Accounts screen
 
@@ -116,5 +115,6 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
   builds (`armeabi-v7a` alongside `arm64-v8a`) for older FOSS/Android devices.
 - **F-Droid / reproducible build readiness:** audit dependencies and Gradle
   configuration once core features stabilize.
-- **Cross-device verification:** test `STARTTLS`, live IMAP/SMTP sync, legacy
-  charsets, and navigation on both Android and iOS devices.
+- **Cross-device verification:** ~~`STARTTLS`~~; still remaining: test live
+  IMAP/SMTP sync, legacy charsets, and navigation across Android and iOS
+  devices.

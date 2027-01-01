@@ -88,6 +88,11 @@ export interface ImapFlagPatch {
     flagged: boolean | null;
 }
 
+export interface ImapAppendResult {
+    uidValidity: number | null;
+    uid: number | null;
+}
+
 export interface SmtpOutgoingMessage {
     from: string;
     recipients: ReadonlyArray<string>;
@@ -178,7 +183,7 @@ export interface ImapTransport {
         folderPath: string,
         flags: ReadonlyArray<string>,
         rawMessage: string,
-    ) => Promise<void>;
+    ) => Promise<ImapAppendResult>;
 }
 
 export interface SmtpTransport {
@@ -221,7 +226,7 @@ export function createUnavailableImapTransport(): ImapTransport {
         deleteMessage(): Promise<void> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
-        appendMessage(): Promise<void> {
+        appendMessage(): Promise<ImapAppendResult> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
     };

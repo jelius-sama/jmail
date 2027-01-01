@@ -56,6 +56,7 @@ import type { OutgoingAttachment, RecipientPublicKeyInput } from "@/src/mail";
 import {
     accountsAtom,
     deleteDraft,
+    deleteRemoteDraftAsync,
     draftsAtom,
     getAccountCredentials,
     getAccountDisplayColor,
@@ -73,6 +74,7 @@ import {
     saveAccountPgpPassphrase,
     saveDraft,
     saveStoredKeyPassphrase,
+    syncDraftToImapAsync,
 } from "@/src/state";
 import type { DraftSigningOverride, StoredAccount, StoredDraft } from "@/src/state";
 import { logError, logInfo, logWarn } from "@/src/utils";
@@ -207,6 +209,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
     const [isAccountPickerOpen, setIsAccountPickerOpen] = useState<boolean>(false);
 
     const [isSending, setIsSending] = useState<boolean>(false);
+    const [isSavingDraft, setIsSavingDraft] = useState<boolean>(false);
     const [isAttaching, setIsAttaching] = useState<boolean>(false);
     const [isPassphraseOpen, setIsPassphraseOpen] = useState<boolean>(false);
     const [passphraseInput, setPassphraseInput] = useState<string>("");
@@ -245,7 +248,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
         existingDraft !== null ? existingDraft.inReplyTo : route.params.inReplyTo;
     const activeMode = existingDraft !== null ? existingDraft.mode : route.params.mode;
 
-    function handleSaveDraft(closeAfter: boolean): void {
+    async function handleSaveDraft(closeAfter: boolean): Promise<void> {
         if (resolvedAccount === null) {
             toast.show({
                 variant: "danger",
@@ -259,6 +262,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
             return;
         }
 
+        setIsSavingDraft(true);
         const saved = saveDraft({
             id: activeDraftId,
             accountId: resolvedAccount.id,
@@ -274,10 +278,29 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
         });
         setActiveDraftId(saved.id);
         setDrafts(listDrafts());
+
+        let syncWarning: string | null = null;
+
+        try {
+            const synced = await syncDraftToImapAsync(resolvedAccount, saved, folders);
+            setDrafts(listDrafts());
+
+            if (synced.remoteUid === null) {
+                syncWarning = "Saved locally and on server (server did not return APPENDUID).";
+            }
+        } catch (syncError: unknown) {
+            const details = syncError instanceof Error ? syncError.message : String(syncError);
+            logWarn("drafts", "Failed syncing draft to IMAP", details);
+            syncWarning = "Saved locally; server Drafts sync failed.";
+        } finally {
+            setIsSavingDraft(false);
+        }
+
         toast.show({
-            variant: "success",
+            variant: syncWarning !== null ? "warning" : "success",
             label: "Draft saved",
-            description: "Find it under Folders > Drafts to resume later.",
+            description:
+                syncWarning !== null ? syncWarning : "Saved locally and synced to IMAP Drafts.",
             actionLabel: "Close",
             onActionPress: ({ hide }) => {
                 hide();
@@ -290,7 +313,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
     }
 
     function handleCancelPress(): void {
-        if (!isDirty || isSending) {
+        if (!isDirty || isSending || isSavingDraft) {
             navigation.goBack();
             return;
         }
@@ -305,8 +328,13 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                     style: "destructive",
                     onPress(): void {
                         if (activeDraftId !== null) {
+                            const draftToDelete = getDraftById(activeDraftId);
                             deleteDraft(activeDraftId);
                             setDrafts(listDrafts());
+
+                            if (draftToDelete !== null && resolvedAccount !== null) {
+                                void deleteRemoteDraftAsync(resolvedAccount, draftToDelete);
+                            }
                         }
 
                         navigation.goBack();
@@ -315,7 +343,7 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                 {
                     text: "Save draft",
                     onPress(): void {
-                        handleSaveDraft(true);
+                        void handleSaveDraft(true);
                     },
                 },
             ],
@@ -663,8 +691,13 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
             );
 
             if (activeDraftId !== null) {
+                const draftToDelete = getDraftById(activeDraftId);
                 deleteDraft(activeDraftId);
                 setDrafts(listDrafts());
+
+                if (draftToDelete !== null) {
+                    void deleteRemoteDraftAsync(resolvedAccount, draftToDelete);
+                }
             }
 
             setIsPassphraseOpen(false);
@@ -723,12 +756,14 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                         <Button
                             size="sm"
                             variant="ghost"
-                            isDisabled={isSending || !isDirty || resolvedAccount === null}
+                            isDisabled={
+                                isSending || isSavingDraft || !isDirty || resolvedAccount === null
+                            }
                             onPress={() => {
-                                handleSaveDraft(false);
+                                void handleSaveDraft(false);
                             }}
                         >
-                            <Button.Label>Save</Button.Label>
+                            <Button.Label>{isSavingDraft ? "Saving..." : "Save"}</Button.Label>
                         </Button>
                         <Button
                             size="sm"
