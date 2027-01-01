@@ -337,7 +337,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
                         isDisabled={isLoggingOut}
                         onPress={handleLogoutPress}
                     >
-                        {isLoggingOut ? "Logging out..." : "Log out"}
+                        {isLoggingOut ? "Logging out all accounts..." : "Log out all accounts"}
                     </Button>
                 </View>
             ) : null}
