@@ -347,6 +347,55 @@ function installArrayBufferBlobPatch(scope: Record<string, unknown>): void {
     scope["Blob"] = PatchedBlob;
 }
 
+const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function encodeBase64BinaryString(input: string): string {
+    let result = "";
+    let i = 0;
+
+    while (i < input.length) {
+        const b1 = input.charCodeAt(i) & 0xff;
+        const hasB2 = i + 1 < input.length;
+        const hasB3 = i + 2 < input.length;
+        const b2 = hasB2 ? input.charCodeAt(i + 1) & 0xff : 0;
+        const b3 = hasB3 ? input.charCodeAt(i + 2) & 0xff : 0;
+        const triplet = (b1 << 16) | (b2 << 8) | b3;
+
+        result += BASE64_CHARS.charAt((triplet >> 18) & 0x3f);
+        result += BASE64_CHARS.charAt((triplet >> 12) & 0x3f);
+        result += hasB2 ? BASE64_CHARS.charAt((triplet >> 6) & 0x3f) : "=";
+        result += hasB3 ? BASE64_CHARS.charAt(triplet & 0x3f) : "=";
+        i += 3;
+    }
+
+    return result;
+}
+
+function decodeBase64BinaryString(input: string): string {
+    const cleaned = input.replace(/[\r\n\s=]+/g, "");
+    let result = "";
+    let buffer = 0;
+    let bits = 0;
+
+    for (let i = 0; i < cleaned.length; i += 1) {
+        const value = BASE64_CHARS.indexOf(cleaned.charAt(i));
+
+        if (value === -1) {
+            continue;
+        }
+
+        buffer = (buffer << 6) | value;
+        bits += 6;
+
+        if (bits >= 8) {
+            bits -= 8;
+            result += String.fromCharCode((buffer >> bits) & 0xff);
+        }
+    }
+
+    return result;
+}
+
 export function installWebGlobals(): void {
     const scope = globalThis as unknown as Record<string, unknown>;
 
@@ -356,6 +405,14 @@ export function installWebGlobals(): void {
 
     if (!hasWorkingTextDecoder()) {
         scope["TextDecoder"] = PolyfillTextDecoder;
+    }
+
+    if (typeof scope["btoa"] !== "function") {
+        scope["btoa"] = encodeBase64BinaryString;
+    }
+
+    if (typeof scope["atob"] !== "function") {
+        scope["atob"] = decodeBase64BinaryString;
     }
 
     installArrayBufferBlobPatch(scope);

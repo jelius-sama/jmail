@@ -1561,7 +1561,10 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
                                                         {decryptState !== undefined &&
                                                         decryptState.errorMessage !== null ? (
-                                                            <Text className="text-xs text-danger">
+                                                            <Text
+                                                                selectable
+                                                                className="text-xs text-danger"
+                                                            >
                                                                 {decryptState.errorMessage}
                                                             </Text>
                                                         ) : null}
