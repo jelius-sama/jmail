@@ -105,10 +105,8 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
 
 ## Platform, storage, and releases
 
-- **SQLite migrations:** centralized versioned migrations (`schema_meta` table,
-  currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`, kept separate
-  from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
-  bump the version when adding new tables or columns.
+- ~~**SQLite migrations:** centralized versioned migrations (`schema_meta` table,
+  currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`).~~
 - ~~**Notifications:** FOSS-friendly local new-mail notifications via
   `expo-notifications` (`enableRemoteNotifications: false`, no FCM/APNs),
   in-memory `IMAP IDLE` background listening, and foreground/background/cold-
