@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactElement } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
-import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -81,8 +81,6 @@ interface TopActionConfig {
     tooltip: string;
     color: string;
 }
-
-const EXPAND_TRANSITION = LinearTransition.springify().damping(22).stiffness(240);
 
 function getInitials(name: string | null, address: string): string {
     const source = name !== null && name.trim().length > 0 ? name.trim() : address.trim();
@@ -1354,9 +1352,8 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                         : "bg-background";
 
                     return (
-                        <Animated.View
+                        <View
                             key={entry.id}
-                            layout={EXPAND_TRANSITION}
                             onLayout={(event) => {
                                 cardOffsetsRef.current.set(entry.id, event.nativeEvent.layout.y);
                             }}
@@ -1443,10 +1440,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                 </Pressable>
 
                                 {isExpanded ? (
-                                    <Animated.View
-                                        entering={FadeIn.duration(180)}
-                                        exiting={FadeOut.duration(140)}
-                                    >
+                                    <Animated.View entering={FadeIn.duration(150)}>
                                         {isMultiMessage ? (
                                             <View className="gap-2 px-3.5 pb-2">
                                                 <Text
@@ -1481,8 +1475,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
 
                                         {showHeaders ? (
                                             <Animated.View
-                                                entering={FadeIn.duration(180)}
-                                                exiting={FadeOut.duration(130)}
+                                                entering={FadeIn.duration(150)}
                                                 className={
                                                     isMultiMessage ? "px-3.5 pb-3" : "px-4 pb-3"
                                                 }
@@ -1836,7 +1829,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                                     </Animated.View>
                                 ) : null}
                             </View>
-                        </Animated.View>
+                        </View>
                     );
                 })}
             </ScrollView>

@@ -277,11 +277,13 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
                         size="sm"
                         variant="secondary"
                         onPress={() => {
-                            navigation.navigate("onboarding");
+                            navigation.navigate("settings", {
+                                screen: "settingsAccounts",
+                                initial: false,
+                            });
                         }}
                     >
-                        <Ionicons name="person-add-outline" size={15} color={foreground} />
-                        <Button.Label>Add</Button.Label>
+                        <Button.Label>Accounts</Button.Label>
                     </Button>
                 </View>
 
