@@ -28,14 +28,29 @@ export type FoldersStackParamList = {
     };
 };
 
+export type SettingsStackParamList = {
+    settingsList: undefined;
+    settingsOpenPgpKeys: undefined;
+    settingsWkd: undefined;
+    settingsAccounts: undefined;
+    settingsAccountDetail: {
+        accountId: string;
+        title: string;
+    };
+    settingsSyncedMail: undefined;
+    settingsDefaultsMime: undefined;
+    settingsLogs: undefined;
+    settingsTheme: undefined;
+};
+
 export type MainTabParamList = {
     mail: NavigatorScreenParams<MailStackParamList>;
     folders: NavigatorScreenParams<FoldersStackParamList>;
-    settings: undefined;
+    settings: NavigatorScreenParams<SettingsStackParamList>;
 };
 
 export type RootStackParamList = {
     onboarding: undefined;
     main: undefined;
-    settings: undefined;
+    settings: NavigatorScreenParams<SettingsStackParamList>;
 };
