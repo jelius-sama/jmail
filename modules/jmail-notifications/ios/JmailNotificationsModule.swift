@@ -122,97 +122,122 @@ public class JmailNotificationsAppDelegateSubscriber: ExpoAppDelegateSubscriber 
   }
 }
 
-public class JmailNotificationsModule: Module {
+public final class JmailNotificationsModule: Module {
   public func definition() -> ModuleDefinition {
     Name("JmailNotifications")
 
     Events("onNotificationResponse")
 
     OnCreate {
-      JmailNotificationCenterDelegate.shared.install()
-      JmailNotificationCenterDelegate.shared.setListener { [weak self] payload in
-        self?.sendEvent("onNotificationResponse", payload)
-      }
+      self.setupDelegate()
     }
 
     OnDestroy {
       JmailNotificationCenterDelegate.shared.setListener(nil)
     }
 
-    Function("ensureChannel") { (_: ChannelOptionsPayloadRecord) in
+    Function("ensureChannel") { (_: ChannelOptionsPayloadRecord) -> Void in
       // Notification channels are Android-only.
     }
 
     AsyncFunction("getPermissionsAsync") { (promise: Promise) in
-      UNUserNotificationCenter.current().getNotificationSettings { settings in
-        let granted =
-          settings.authorizationStatus == .authorized ||
-          settings.authorizationStatus == .provisional ||
-          settings.authorizationStatus == .ephemeral
-        let canAskAgain = settings.authorizationStatus == .notDetermined
-        promise.resolve([
-          "granted": granted,
-          "canAskAgain": canAskAgain
-        ])
-      }
+      self.handleGetPermissions(promise)
     }
 
     AsyncFunction("requestPermissionsAsync") { (promise: Promise) in
-      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-        if let error {
-          promise.reject("E_NOTIFICATIONS_PERMISSION", error.localizedDescription, error)
-          return
-        }
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-          let isGranted =
-            granted ||
-            settings.authorizationStatus == .authorized ||
-            settings.authorizationStatus == .provisional ||
-            settings.authorizationStatus == .ephemeral
-          let canAskAgain = settings.authorizationStatus == .notDetermined
-          promise.resolve([
-            "granted": isGranted,
-            "canAskAgain": canAskAgain
-          ])
-        }
-      }
+      self.handleRequestPermissions(promise)
     }
 
-    AsyncFunction("showLocalNotificationAsync") { (payload: LocalNotificationPayloadRecord, promise: Promise) in
-      let content = UNMutableNotificationContent()
-      content.title = payload.title
-      if let subtitle = payload.subtitle, !subtitle.isEmpty {
-        content.subtitle = subtitle
-      }
-      content.body = payload.body
-      content.sound = .default
-      content.userInfo = [
-        "messageId": payload.messageId,
-        "subject": payload.subject,
-        "accountId": payload.accountId
-      ]
-
-      let request = UNNotificationRequest(
-        identifier: payload.id,
-        content: content,
-        trigger: nil
-      )
-
-      UNUserNotificationCenter.current().add(request) { error in
-        if let error {
-          promise.reject("E_NOTIFICATIONS_SHOW", error.localizedDescription, error)
-          return
-        }
-        promise.resolve(nil)
-      }
+    AsyncFunction("showLocalNotificationAsync") {
+      (payload: LocalNotificationPayloadRecord, promise: Promise) in
+      self.handleShowLocalNotification(payload, promise: promise)
     }
 
     Function("getLastNotificationResponse") { () -> [String: String]? in
       JmailNotificationCenterDelegate.shared.getLastResponse()
     }
 
-    Function("clearLastNotificationResponse") {
+    Function("clearLastNotificationResponse") { () -> Void in
       JmailNotificationCenterDelegate.shared.clearLastResponse()
+    }
+  }
+
+  private func setupDelegate() {
+    JmailNotificationCenterDelegate.shared.install()
+    JmailNotificationCenterDelegate.shared.setListener { [weak self = self] payload in
+      let eventBody: [String: Any?] = payload.mapValues { value in
+        value as Any?
+      }
+      self?.sendEvent("onNotificationResponse", eventBody)
+    }
+  }
+
+  private func handleGetPermissions(_ promise: Promise) {
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+      let granted =
+        settings.authorizationStatus == .authorized ||
+        settings.authorizationStatus == .provisional ||
+        settings.authorizationStatus == .ephemeral
+      let canAskAgain = settings.authorizationStatus == .notDetermined
+      promise.resolve([
+        "granted": granted,
+        "canAskAgain": canAskAgain
+      ])
+    }
+  }
+
+  private func handleRequestPermissions(_ promise: Promise) {
+    UNUserNotificationCenter.current().requestAuthorization(
+      options: [.alert, .sound, .badge]
+    ) { granted, error in
+      if let error {
+        promise.reject("E_NOTIFICATIONS_PERMISSION", error.localizedDescription)
+        return
+      }
+      UNUserNotificationCenter.current().getNotificationSettings { settings in
+        let isGranted =
+          granted ||
+          settings.authorizationStatus == .authorized ||
+          settings.authorizationStatus == .provisional ||
+          settings.authorizationStatus == .ephemeral
+        let canAskAgain = settings.authorizationStatus == .notDetermined
+        promise.resolve([
+          "granted": isGranted,
+          "canAskAgain": canAskAgain
+        ])
+      }
+    }
+  }
+
+  private func handleShowLocalNotification(
+    _ payload: LocalNotificationPayloadRecord,
+    promise: Promise
+  ) {
+    let content = UNMutableNotificationContent()
+    content.title = payload.title
+    if let subtitle = payload.subtitle, !subtitle.isEmpty {
+      content.subtitle = subtitle
+    }
+    content.body = payload.body
+    content.sound = .default
+    content.userInfo = [
+      "messageId": payload.messageId,
+      "subject": payload.subject,
+      "accountId": payload.accountId
+    ]
+
+    let request = UNNotificationRequest(
+      identifier: payload.id,
+      content: content,
+      trigger: nil
+    )
+
+    UNUserNotificationCenter.current().add(request) { error in
+      if let error {
+        promise.reject("E_NOTIFICATIONS_SHOW", error.localizedDescription)
+        return
+      }
+      promise.resolve(nil)
     }
   }
 }

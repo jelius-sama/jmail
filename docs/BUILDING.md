@@ -88,6 +88,17 @@ keytool -genkeypair -v \
 base64 -w0 jmail-release.keystore
 ```
 
+Official Forgejo release APKs are signed with the following certificate:
+
+- **Valid:** Fri Jan 01 21:46:19 IST 2027 – Tue May 19 21:46:19 IST 2054
+- **SHA-256:** `B4:64:06:CE:A2:01:7C:30:58:80:37:96:5E:D7:F5:19:C2:AE:46:FA:97:BF:F3:09:69:82:39:14:18:88:E1:9D`
+
+Verify a downloaded APK against this fingerprint with:
+
+```sh
+apksigner verify --print-certs jmail-v1.0.0-android-arm64-v8a.apk
+```
+
 `plugins/withAndroidReleasePackaging.js` configures `dependenciesInfo`
 (`includeInApk = false`, `includeInBundle = false`) for reproducible APKs and
 reads `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`,

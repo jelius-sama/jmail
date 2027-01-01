@@ -54,9 +54,12 @@ and SMTP accounts with OpenPGP signing.
   prerelease tag (for real-device testing via `sidelight` on iOS). The `staging`
   tag only exists on the GitHub mirror, not on Forgejo.
 - **Release builds (Forgejo Actions):** pushing a `v*` tag builds and publishes
-  the Android `.apk` on Forgejo. Official releases do **not** ship an `.ipa`
-  because Apple's App Store terms violates GPLv3 (`GPL-3.0-or-later`). Users
-  who still want `jmail` on an iPhone must compile, sign, and install it
+  signed Android APKs (`arm64-v8a` and `armeabi-v7a`) on Forgejo. Official
+  release APK signing certificate SHA-256:
+  `B4:64:06:CE:A2:01:7C:30:58:80:37:96:5E:D7:F5:19:C2:AE:46:FA:97:BF:F3:09:69:82:39:14:18:88:E1:9D`
+  (valid Jan 1, 2027 – May 19, 2054). Official releases do **not** ship an
+  `.ipa` because Apple's App Store terms violates GPLv3 (`GPL-3.0-or-later`).
+  Users who still want `jmail` on an iPhone must compile, sign, and install it
   themselves at their own discretion.
 
 See [`docs/BUILDING.md`](docs/BUILDING.md) for the full `feature -> staging -> main`
