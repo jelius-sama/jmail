@@ -17,19 +17,31 @@ and SMTP accounts with OpenPGP signing.
   SSL/TLS, and STARTTLS (security mode inferred from port).
 - **Theming:** Catppuccin Mocha (default dark) and Catppuccin Latte (light),
   both with the Mauve accent, styled via Uniwind and HeroUI Native.
-- **OpenPGP Web Key Directory (WKD):** helpers for both direct and advanced
-  lookup methods (`src/mail/wkd.ts`).
-- **On-device persistence and diagnostics:** SQLite-backed state, accounts, and
-  retained logs (up to 5000 rows / 14 days).
+- **Tabbed inbox, folders, and sync:** unified inbox, per-account filtering,
+  pagination, structured local and server-side IMAP `SEARCH`, pooled IMAP
+  connections, `IMAP IDLE` push (with polling fallback), background sync via
+  `expo-background-task`, recent-body prefetching, folder-scoped thread
+  grouping, and anchored dropdown context menus.
+- **Message viewer:** sandboxed HTML and plain-text rendering with remote-image
+  blocking, git-patch syntax colorization, `text/calendar` invites, attachment
+  saving/sharing, animated full header details, and context-aware actions
+  (Archive/Unarchive, Restore/Delete forever) with long-press tooltips.
+- **OpenPGP & Web Key Directory (WKD):** direct and advanced WKD lookups
+  (`src/mail/wkd.ts`), native WebCrypto via `react-native-quick-crypto`,
+  PGP/MIME decryption and signature verification (including `aerc`-style
+  sign-then-encrypt mail), and Keychain/Keystore passphrase persistence.
+- **On-device persistence and diagnostics:** SQLite-backed state, accounts,
+  versioned schema migrations (`src/utils/database.ts`), and retained logs
+  (up to 5000 rows / 14 days).
 
 ### Planned
 
-- **Tabbed inbox, folders, and message viewer:** unified inbox, per-account
-  filters, and git-patch syntax colorization.
-- **OpenPGP signing & encryption:** signing outgoing messages, verifying
-  signatures, and WKD lookup UI.
-- **Compose & full settings UI:** sending mail over SMTP and exposing account
-  defaults (`copy-to`, header caching, signing preferences).
+- **Compose & outgoing OpenPGP:** sending RFC 5322 / MIME mail over SMTP with
+  signing, key attachment, opportunistic encryption, drafts, and IMAP `APPEND`
+  to `copy-to`.
+- **Full Settings & Accounts UI:** per-account editing, key inspection UI,
+  clear cache, exposed defaults (`copy-to`, header caching, MIME filters), and
+  an on-device log viewer.
 
 ## Building and Development
 
