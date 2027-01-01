@@ -5,6 +5,8 @@
 
 import { getRandomValues } from "expo-crypto";
 
+import { logError } from "@/src/utils";
+
 import type { ParsedPgpSignatureInfo } from "./mime-parser";
 import type { WkdLookupMethod } from "./wkd";
 
@@ -409,11 +411,14 @@ export async function decryptPgpEncryptedMessage(
             errorMessage: null,
         };
     } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        const stack = error instanceof Error && error.stack !== undefined ? error.stack : null;
+        logError("pgp", `OpenPGP decryption failed: ${message}`, stack);
         return {
             status: "error",
             plaintext: null,
             verification: null,
-            errorMessage: error instanceof Error ? error.message : String(error),
+            errorMessage: message,
         };
     }
 }
