@@ -73,6 +73,24 @@ jobs:
             - name: Install JavaScript dependencies
               run: npm ci
 
+            - name: Verify tag matches app version
+              run: |
+                  set -euo pipefail
+                  TAG="${{ forgejo.ref_name }}"
+                  APP_VERSION="$(node -p "require('./app.json').expo.version")"
+                  PKG_VERSION="$(node -p "require('./package.json').version")"
+                  EXPECTED_TAG="v${APP_VERSION}"
+
+                  if [ "${APP_VERSION}" != "${PKG_VERSION}" ]; then
+                      echo "Version mismatch: app.json=${APP_VERSION}, package.json=${PKG_VERSION}" >&2
+                      exit 1
+                  fi
+
+                  if [ "${TAG}" != "${EXPECTED_TAG}" ]; then
+                      echo "Tag mismatch: got ${TAG}, expected ${EXPECTED_TAG}" >&2
+                      exit 1
+                  fi
+
             - name: Run checks
               run: |
                   npm run format:check
@@ -84,25 +102,71 @@ jobs:
                   CI: "1"
               run: npx expo prebuild --platform android --no-install
 
-            - name: Build release APK (arm64-v8a)
+            - name: Decode Android release keystore
+              env:
+                  ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
               run: |
                   set -euo pipefail
-                  cd android
-                  ./gradlew assembleRelease \
-                      -PreactNativeArchitectures=arm64-v8a \
-                      --build-cache \
-                      --parallel \
-                      --no-daemon
+                  if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ]; then
+                      echo "Missing required release signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS)." >&2
+                      exit 1
+                  fi
 
-            - name: Package APK artifact
+                  KEYSTORE_PATH="/tmp/jmail-release.keystore"
+                  printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
+                  chmod 600 "${KEYSTORE_PATH}"
+                  echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "${FORGEJO_ENV}"
+
+            - name: Build signed release APKs (arm64-v8a and armeabi-v7a)
+              env:
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+                  ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+                  ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
               run: |
                   set -euo pipefail
                   TAG="${{ forgejo.ref_name }}"
-                  APK_NAME="jmail-${TAG}-android-arm64.apk"
+                  APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
                   mkdir -p release
-                  cp android/app/build/outputs/apk/release/app-release.apk "release/${APK_NAME}"
-                  (cd release && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+
+                  for ABI in arm64-v8a armeabi-v7a; do
+                      APK_NAME="jmail-${TAG}-android-${ABI}.apk"
+                      rm -rf android/app/build/outputs/apk/release
+                      (
+                          cd android
+                          ./gradlew assembleRelease \
+                              -PreactNativeArchitectures="${ABI}" \
+                              --build-cache \
+                              --parallel \
+                              --no-daemon
+                      )
+                      SRC_APK="android/app/build/outputs/apk/release/app-release.apk"
+                      DST_APK="release/${APK_NAME}"
+                      cp "${SRC_APK}" "${DST_APK}"
+
+                      # Verify expected native ABI directory is bundled.
+                      if ! unzip -l "${DST_APK}" | grep -q "lib/${ABI}/"; then
+                          echo "Built APK ${APK_NAME} is missing lib/${ABI}/ native libraries." >&2
+                          exit 1
+                      fi
+
+                      # Verify release APK is not signed with the debug certificate.
+                      CERT_INFO="$("${APKSIGNER}" verify --print-certs "${DST_APK}")"
+                      echo "${CERT_INFO}"
+                      if echo "${CERT_INFO}" | grep -qi "CN=Android Debug"; then
+                          echo "Refusing to publish debug-signed APK: ${APK_NAME}" >&2
+                          exit 1
+                      fi
+                  done
+
+                  (cd release && sha256sum jmail-*.apk > SHA256SUMS.txt)
                   ls -lh release
+
+            - name: Remove decoded release keystore
+              if: always()
+              run: rm -f /tmp/jmail-release.keystore
 
             - name: Extract annotated tag message
               id: tag_info
