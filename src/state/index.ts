@@ -117,7 +117,9 @@ export {
     DEFAULT_MAIL_SETTINGS,
     DEFAULT_MIME_FILTERS,
     DEFAULT_WKD_SETTINGS,
+    MAIL_SETTINGS_STORAGE_KEY,
     mailSettingsAtom,
+    readStoredMailSettings,
 } from "./settings";
 export type {
     AccountDefaults,

@@ -38,6 +38,7 @@ import {
     getStoredKeyPassphrase,
     saveStoredKeyPassphrase,
 } from "./pgp-keys";
+import { readStoredMailSettings } from "./settings";
 import type { StoredAccount } from "./account";
 import {
     getCachedMessageBody,
@@ -204,7 +205,7 @@ export async function lookupSenderWkdKeyAction(
         }
     }
 
-    const result = await lookupWkdKey(normalized, null);
+    const result = await lookupWkdKey(normalized, readStoredMailSettings().wkd);
 
     if (result === null) {
         return null;

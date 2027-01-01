@@ -35,7 +35,7 @@ import {
     archiveMessageAction,
     decryptMessageAction,
     deleteMessageAction,
-    getAccountBadgeColor,
+    getAccountDisplayColor,
     loadMessageBody,
     lookupSenderWkdKeyAction,
     mailFoldersAtom,
@@ -227,7 +227,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         const map = new Map<string, { account: StoredAccount; color: string }>();
 
         accounts.forEach((entry, index) => {
-            map.set(entry.id, { account: entry, color: getAccountBadgeColor(index) });
+            map.set(entry.id, { account: entry, color: getAccountDisplayColor(entry, index) });
         });
 
         return map;
