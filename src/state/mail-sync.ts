@@ -18,6 +18,7 @@ import { getAccountCredentials } from "./account";
 import type { StoredAccount } from "./account";
 import {
     applyAccountSyncResults,
+    applyFolderSyncResult,
     applyOlderMessagesResult,
     getCachedUidsSet,
     getFolderCacheStats,
@@ -321,6 +322,97 @@ export function syncAllAccounts(
     });
 
     return inFlightSync;
+}
+
+export async function syncFoldersForFilter(
+    accounts: ReadonlyArray<StoredAccount>,
+    folders: ReadonlyArray<StoredMailFolder>,
+    accountId: string | null,
+    filter: FolderFilter,
+    onCacheUpdated: (folders: Array<StoredMailFolder>, messages: Array<StoredMailMessage>) => void,
+): Promise<string | null> {
+    const targets = resolveTargetFolders(folders, accountId, filter);
+
+    if (targets.length === 0) {
+        return null;
+    }
+
+    const accountById = new Map<string, StoredAccount>();
+
+    for (const account of accounts) {
+        accountById.set(account.id, account);
+    }
+
+    const transport = createTcpImapTransport();
+    let firstError: string | null = null;
+    let updatedAny = false;
+
+    for (const folder of targets) {
+        const account = accountById.get(folder.accountId);
+
+        if (account === undefined) {
+            continue;
+        }
+
+        try {
+            const credentials = await getAccountCredentials(account);
+
+            if (credentials === null) {
+                throw new Error(`Missing stored credentials for ${account.email}.`);
+            }
+
+            const folderStates = getFolderSyncStates(account.id);
+            const prevState = folderStates.find((state) => state.path === folder.path);
+            const result = await transport.syncFolder(
+                {
+                    host: account.imapHost,
+                    port: account.imapPort,
+                    security: account.imapSecurity,
+                    username: account.imapUsername,
+                    password: credentials.imapPassword,
+                },
+                {
+                    path: folder.path,
+                    displayName: folder.displayName,
+                    specialUse: folder.specialUse,
+                    delimiter: folder.delimiter,
+                    isSelectable: folder.isSelectable,
+                },
+                prevState !== undefined ? prevState : null,
+                MAIL_PAGE_SIZE,
+            );
+
+            applyFolderSyncResult(account.id, result, Date.now());
+            updatedAny = true;
+
+            logInfo(
+                "sync",
+                `Synced folder ${folder.path} for ${account.email}`,
+                JSON.stringify({
+                    accountId: account.id,
+                    fetchedCount: result.fetchedMessages.length,
+                }),
+            );
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+
+            if (firstError === null) {
+                firstError = `${account.label}: ${message}`;
+            }
+
+            logError(
+                "sync",
+                `Failed syncing folder ${folder.path} for ${account.email}`,
+                JSON.stringify({ accountId: account.id, error: message }),
+            );
+        }
+    }
+
+    if (updatedAny) {
+        onCacheUpdated(listMailFolders(), listMailMessages());
+    }
+
+    return firstError;
 }
 
 export async function loadMoreMessagesForFilter(
