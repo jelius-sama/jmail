@@ -57,17 +57,53 @@ Free Apple Developer accounts require re-signing every 7 days.
 Official releases are tagged with `v*` on Forgejo:
 
 ```sh
-git tag -s -a v0.1.0 -m "jmail v0.1.0"
-git push origin v0.1.0
+git tag -s -a v1.0.0 -m "jmail v1.0.0"
+git push origin v1.0.0
 ```
 
-`.forgejo/workflows/release.yml` extracts the annotated tag message, builds the
-release Android APK (`arm64-v8a`), generates `SHA256SUMS.txt`, and attaches both
-to the Forgejo release. Official releases do **not** ship an iOS `.ipa` because
-Apple's App Store terms violates GPLv3. Anyone who still wants to install `jmail`
-on an iPhone must compile, sign, and install it at their own discretion.
-Unsigned `.ipa` artifacts are only produced on the `staging` testing track on
-the GitHub mirror.
+Before tagging a release, make sure:
+
+- `expo.version` in `app.json` and `version` in `package.json` both match the tag
+  (without the leading `v`).
+- `expo.android.versionCode` in `app.json` is strictly higher than the previous
+  release.
+- Release signing secrets are configured in Forgejo Actions:
+    - `ANDROID_KEYSTORE_BASE64` — base64-encoded PKCS12 release keystore.
+    - `ANDROID_KEYSTORE_PASSWORD` — keystore store password.
+    - `ANDROID_KEY_ALIAS` — key alias inside the keystore.
+    - `ANDROID_KEY_PASSWORD` — optional; defaults to `ANDROID_KEYSTORE_PASSWORD`
+      for PKCS12 keystores.
+
+To generate a new PKCS12 release keystore offline (keep it and its passwords
+backed up permanently so users can upgrade in place):
+
+```sh
+keytool -genkeypair -v \
+  -storetype PKCS12 \
+  -keystore jmail-release.keystore \
+  -alias jmail \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000
+base64 -w0 jmail-release.keystore
+```
+
+`plugins/withAndroidReleasePackaging.js` configures `dependenciesInfo`
+(`includeInApk = false`, `includeInBundle = false`) for reproducible APKs and
+reads `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, and optional `ANDROID_KEY_PASSWORD` when present (falling
+back to the template debug config only for local/staging builds where those env
+vars are unset).
+
+`.forgejo/workflows/release.yml` verifies the tag matches `app.json` and
+`package.json`, extracts the annotated tag message, builds signed per-ABI
+Android APKs (`arm64-v8a` and `armeabi-v7a`), verifies each APK contains the
+expected ABI and is not debug-signed, generates `SHA256SUMS.txt`, and attaches
+them to the Forgejo release. Official releases do **not** ship an iOS `.ipa`
+because Apple's App Store terms violates GPLv3. Anyone who still wants to
+install `jmail` on an iPhone must compile, sign, and install it at their own
+discretion. Unsigned `.ipa` artifacts are only produced on the `staging` testing
+track on the GitHub mirror.
 
 ## Local checks and prerequisites
 

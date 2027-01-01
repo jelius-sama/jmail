@@ -12,6 +12,7 @@
         },
         "android": {
             "package": "dev.jelius.jmail",
+            "versionCode": 1,
             "adaptiveIcon": {
                 "backgroundColor": "#181825",
                 "foregroundImage": "./assets/splash/splash.png"
@@ -46,7 +47,8 @@
                     "enableRemoteNotifications": false
                 }
             ],
-            "react-native-quick-crypto"
+            "react-native-quick-crypto",
+            "./plugins/withAndroidReleasePackaging.js"
         ]
     }
 }
