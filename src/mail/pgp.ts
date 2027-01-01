@@ -8,8 +8,8 @@ import type * as OpenPgpModule from "openpgp";
 
 import { logError } from "@/src/utils";
 
-import type { ParsedPgpSignatureInfo } from "./mime-parser";
-import type { WkdLookupMethod } from "./wkd";
+import type { ParsedPgpSignatureInfo } from "@/src/mail/mime-parser";
+import type { WkdLookupMethod } from "@/src/mail/wkd";
 
 export type PgpVerificationStatus = "unsigned" | "valid" | "invalid" | "no-key" | "error";
 export type PgpDecryptStatus = "decrypted" | "needs-passphrase" | "missing-key" | "error";

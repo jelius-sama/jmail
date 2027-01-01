@@ -5,15 +5,15 @@
 
 import { logWarn } from "@/src/utils";
 
-import { openLineSocket } from "./line-socket";
-import type { LineSocket } from "./line-socket";
+import { openLineSocket } from "@/src/mail/line-socket";
+import type { LineSocket } from "@/src/mail/line-socket";
 import {
     decodeMimeEncodedWords,
     hasAttachmentContentType,
     parseAddress,
     parseHeaderBlock,
     parseHeaderDate,
-} from "./mime-headers";
+} from "@/src/mail/mime-headers";
 import type {
     ImapAppendResult,
     ImapFlagPatch,
@@ -29,10 +29,11 @@ import type {
     ImapSyncOptions,
     ImapTransport,
     MailServerEndpoint,
-} from "./transport";
+} from "@/src/mail/transport";
 
 const MAX_UNTAGGED_LINES = 8192;
-const FETCH_HEADER_FIELDS = "FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO CONTENT-TYPE";
+const FETCH_HEADER_FIELDS = "FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE";
+const HEADER_AND_SNIPPET_FETCH_ITEMS = `UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})] BODY.PEEK[TEXT]<0.640>`;
 
 interface ImapResponseBlock {
     status: string;
@@ -45,6 +46,8 @@ interface ParsedFetchItem {
     internalDate: string | null;
     sizeBytes: number | null;
     headersRaw: string | null;
+    bodyPreviewRaw: string | null;
+    rawMessage: string | null;
 }
 
 interface MailboxSelectInfo {
@@ -127,6 +130,42 @@ export async function readTaggedResponse(
     throw new Error(`IMAP response for ${tag} exceeded ${String(MAX_UNTAGGED_LINES)} lines.`);
 }
 
+function classifyLiteralLabel(beforeLiteral: string): "headers" | "body" | "full" | "other" {
+    const bodyMatch = /\bBODY(?:\.PEEK)?\[([^\]]*)\](?:<\d+>)?\s*\{\d+\}$/i.exec(beforeLiteral);
+
+    if (bodyMatch !== null) {
+        const section = bodyMatch[1].trim().toUpperCase();
+
+        if (section === "") {
+            return "full";
+        }
+
+        if (section === "HEADER" || section.startsWith("HEADER.FIELDS")) {
+            return "headers";
+        }
+
+        if (section === "TEXT" || section === "1" || section.startsWith("1.")) {
+            return "body";
+        }
+
+        return "other";
+    }
+
+    if (/\bRFC822\s*\{\d+\}$/i.test(beforeLiteral)) {
+        return "full";
+    }
+
+    if (/\bRFC822\.HEADER\s*\{\d+\}$/i.test(beforeLiteral)) {
+        return "headers";
+    }
+
+    if (/\bRFC822\.TEXT\s*\{\d+\}$/i.test(beforeLiteral)) {
+        return "body";
+    }
+
+    return "other";
+}
+
 async function readFetchResponses(
     socket: LineSocket,
     tag: string,
@@ -147,22 +186,47 @@ async function readFetchResponses(
         }
 
         let headersRaw: string | null = null;
+        let bodyPreviewRaw: string | null = null;
+        let rawMessage: string | null = null;
         let combined = line;
-        const literalSize = extractLiteralSize(line);
+        let currentSegment = line;
 
-        if (literalSize !== null) {
-            headersRaw = await socket.readUtf8Bytes(literalSize, `${step} literal`);
+        // Handle multiple literals inside a single FETCH response (e.g. headers + body snippet).
+        for (let litIdx = 0; litIdx < 8; litIdx += 1) {
+            const literalSize = extractLiteralSize(currentSegment);
+
+            if (literalSize === null) {
+                break;
+            }
+
+            const kind = classifyLiteralLabel(currentSegment);
+            const payload = await socket.readUtf8Bytes(literalSize, `${step} literal`);
+
+            if (kind === "headers") {
+                headersRaw = payload;
+            } else if (kind === "body") {
+                bodyPreviewRaw = payload;
+            } else if (kind === "full") {
+                rawMessage = payload;
+            }
+
             const trailer = await socket.readLine(`${step} trailer`);
-            combined = `${line} ${trailer}`;
+            combined = `${combined} ${trailer}`;
+            currentSegment = trailer;
         }
 
-        items.push(parseFetchMetadata(combined, headersRaw));
+        items.push(parseFetchMetadata(combined, headersRaw, bodyPreviewRaw, rawMessage));
     }
 
     throw new Error(`IMAP FETCH response for ${tag} exceeded ${String(MAX_UNTAGGED_LINES)} lines.`);
 }
 
-function parseFetchMetadata(metaLine: string, headersRaw: string | null): ParsedFetchItem {
+function parseFetchMetadata(
+    metaLine: string,
+    headersRaw: string | null,
+    bodyPreviewRaw: string | null,
+    rawMessage: string | null,
+): ParsedFetchItem {
     const uidMatch = /\bUID\s+(\d+)\b/i.exec(metaLine);
     const flagsMatch = /\bFLAGS\s*\(([^)]*)\)/i.exec(metaLine);
     const sizeMatch = /\bRFC822\.SIZE\s+(\d+)\b/i.exec(metaLine);
@@ -182,7 +246,70 @@ function parseFetchMetadata(metaLine: string, headersRaw: string | null): Parsed
         internalDate: dateMatch !== null ? dateMatch[1] : null,
         sizeBytes: sizeMatch !== null ? Number.parseInt(sizeMatch[1], 10) : null,
         headersRaw,
+        bodyPreviewRaw,
+        rawMessage,
     };
+}
+
+function extractSnippetFromBodyPreview(raw: string | null): string {
+    if (raw === null || raw.trim().length === 0) {
+        return "";
+    }
+
+    if (
+        raw.includes("-----BEGIN PGP MESSAGE-----") ||
+        raw.includes("-----BEGIN PGP SIGNATURE-----")
+    ) {
+        return "";
+    }
+
+    let text = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+    // If multipart preview starts with boundary + MIME headers, jump past the first blank line.
+    if (/^\s*--/.test(text)) {
+        const headerEnd = text.indexOf("\n\n");
+
+        if (headerEnd === -1) {
+            return "";
+        }
+
+        text = text.slice(headerEnd + 2);
+
+        // Skip nested boundary headers (e.g. multipart/mixed -> multipart/alternative).
+        if (/^\s*--/.test(text)) {
+            const nestedEnd = text.indexOf("\n\n");
+
+            if (nestedEnd !== -1) {
+                text = text.slice(nestedEnd + 2);
+            } else {
+                return "";
+            }
+        }
+    }
+
+    // Undo quoted-printable soft line breaks and common encoded spaces/punctuation.
+    text = text
+        .replace(/=\n/g, "")
+        .replace(/=20/g, " ")
+        .replace(/=3D/gi, "=")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&amp;/gi, "&")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'");
+
+    // Ignore raw base64 blobs with no whitespace.
+    const compact = text.replace(/\s+/g, " ").trim();
+
+    if (compact.length >= 60 && /^[A-Za-z0-9+/=]+$/.test(compact.slice(0, 60))) {
+        return "";
+    }
+
+    return compact.slice(0, 140);
 }
 
 function parseFlags(uid: number, flags: Array<string> | null): ImapMessageFlags {
@@ -376,6 +503,7 @@ function toMessageHeader(item: ParsedFetchItem): ImapMessageHeader | null {
     const dateMs = parseHeaderDate(rawDate !== undefined ? rawDate : null, item.internalDate);
     const rawMessageId = headers.get("message-id");
     const rawInReplyTo = headers.get("in-reply-to");
+    const rawReferences = headers.get("references");
     const rawContentType = headers.get("content-type");
     const flags = parseFlags(item.uid, item.flags);
 
@@ -386,7 +514,7 @@ function toMessageHeader(item: ParsedFetchItem): ImapMessageHeader | null {
         fromAddress: parsedFrom.address,
         toAddresses,
         subject,
-        snippet: "",
+        snippet: extractSnippetFromBodyPreview(item.bodyPreviewRaw),
         dateMs,
         sizeBytes: item.sizeBytes !== null ? item.sizeBytes : 0,
         isSeen: flags.isSeen,
@@ -397,6 +525,7 @@ function toMessageHeader(item: ParsedFetchItem): ImapMessageHeader | null {
             rawContentType !== undefined ? rawContentType : null,
         ),
         inReplyTo: rawInReplyTo !== undefined ? rawInReplyTo : null,
+        referencesHeader: rawReferences !== undefined ? rawReferences : null,
     };
 }
 
@@ -874,7 +1003,7 @@ export function createTcpImapTransport(): ImapTransport {
                             fetchedWholeMailbox = startSeq === 1;
                             const fetchTag = nextTag();
                             socket.sendLine(
-                                `${fetchTag} FETCH ${String(startSeq)}:${String(selectInfo.exists)} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                                `${fetchTag} FETCH ${String(startSeq)}:${String(selectInfo.exists)} (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
                             );
                             const fetchRes = await readFetchResponses(
                                 socket,
@@ -898,7 +1027,7 @@ export function createTcpImapTransport(): ImapTransport {
                             if (hasPotentiallyNew) {
                                 const newFetchTag = nextTag();
                                 socket.sendLine(
-                                    `${newFetchTag} UID FETCH ${String(lastUid + 1)}:* (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                                    `${newFetchTag} UID FETCH ${String(lastUid + 1)}:* (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
                                 );
                                 const newFetchRes = await readFetchResponses(
                                     socket,
@@ -986,6 +1115,154 @@ export function createTcpImapTransport(): ImapTransport {
             });
         },
 
+        syncFolder(
+            endpoint: MailServerEndpoint,
+            mailbox: ImapMailbox,
+            prevState: ImapFolderSyncState | null,
+            initialLimit: number,
+        ): Promise<ImapFolderSyncResult> {
+            return runPooled(endpoint, null, async function runSyncFolder(session) {
+                const { socket, nextTag } = session;
+                const selectTag = nextTag();
+                socket.sendLine(`${selectTag} SELECT ${quoteImapString(mailbox.path)}`);
+                const selectResponse = await readTaggedResponse(
+                    socket,
+                    selectTag,
+                    `SELECT ${mailbox.path}`,
+                );
+                assertImapOk(selectResponse.status, `SELECT ${mailbox.path}`);
+
+                session.selectedMailbox = mailbox.path;
+                const selectInfo = parseSelectInfo(selectResponse.lines);
+                const hasPrevState = prevState !== null;
+                const uidValidityChanged =
+                    hasPrevState &&
+                    prevState.uidValidity !== null &&
+                    selectInfo.uidValidity !== null &&
+                    prevState.uidValidity !== selectInfo.uidValidity;
+                const isInitial =
+                    !hasPrevState || uidValidityChanged || prevState.maxCachedUid === null;
+
+                const fetchedMessages: Array<ImapMessageHeader> = [];
+                const flagUpdates: Array<ImapMessageFlags> = [];
+                let reconciledMinUid: number | null = null;
+                let fetchedWholeMailbox = false;
+
+                if (selectInfo.exists > 0) {
+                    if (isInitial) {
+                        const startSeq = Math.max(1, selectInfo.exists - initialLimit + 1);
+                        fetchedWholeMailbox = startSeq === 1;
+                        const fetchTag = nextTag();
+                        socket.sendLine(
+                            `${fetchTag} FETCH ${String(startSeq)}:${String(selectInfo.exists)} (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
+                        );
+                        const fetchRes = await readFetchResponses(
+                            socket,
+                            fetchTag,
+                            `FETCH ${mailbox.path}`,
+                        );
+                        assertImapOk(fetchRes.status, `FETCH ${mailbox.path}`);
+
+                        for (const item of fetchRes.items) {
+                            const header = toMessageHeader(item);
+
+                            if (header !== null) {
+                                fetchedMessages.push(header);
+                            }
+                        }
+                    } else if (prevState.maxCachedUid !== null) {
+                        const lastUid = prevState.maxCachedUid;
+                        const hasPotentiallyNew =
+                            selectInfo.uidNext === null || selectInfo.uidNext > lastUid + 1;
+
+                        if (hasPotentiallyNew) {
+                            const newFetchTag = nextTag();
+                            socket.sendLine(
+                                `${newFetchTag} UID FETCH ${String(lastUid + 1)}:* (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
+                            );
+                            const newFetchRes = await readFetchResponses(
+                                socket,
+                                newFetchTag,
+                                `UID FETCH new ${mailbox.path}`,
+                            );
+
+                            if (newFetchRes.status.startsWith("OK")) {
+                                for (const item of newFetchRes.items) {
+                                    if (item.uid !== null && item.uid > lastUid) {
+                                        const header = toMessageHeader(item);
+
+                                        if (header !== null) {
+                                            fetchedMessages.push(header);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (prevState.minCachedUid !== null) {
+                            const minUid = prevState.minCachedUid;
+                            const flagsTag = nextTag();
+                            socket.sendLine(
+                                `${flagsTag} UID FETCH ${String(minUid)}:* (UID FLAGS)`,
+                            );
+                            const flagsRes = await readFetchResponses(
+                                socket,
+                                flagsTag,
+                                `UID FETCH flags ${mailbox.path}`,
+                            );
+
+                            if (flagsRes.status.startsWith("OK")) {
+                                reconciledMinUid = minUid;
+
+                                for (const item of flagsRes.items) {
+                                    if (item.uid !== null) {
+                                        flagUpdates.push(parseFlags(item.uid, item.flags));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let unreadCount = 0;
+
+                if (selectInfo.exists > 0) {
+                    if (fetchedWholeMailbox) {
+                        for (const msg of fetchedMessages) {
+                            if (!msg.isSeen) {
+                                unreadCount += 1;
+                            }
+                        }
+                    } else {
+                        const unseenTag = nextTag();
+                        socket.sendLine(`${unseenTag} SEARCH UNSEEN`);
+                        const unseenRes = await readTaggedResponse(
+                            socket,
+                            unseenTag,
+                            `SEARCH UNSEEN ${mailbox.path}`,
+                        );
+
+                        if (unseenRes.status.startsWith("OK")) {
+                            unreadCount = parseSearchUids(unseenRes.lines).length;
+                        }
+                    }
+                }
+
+                return {
+                    mailbox,
+                    uidValidity: selectInfo.uidValidity,
+                    uidNext: selectInfo.uidNext,
+                    totalCount: selectInfo.exists,
+                    unreadCount,
+                    syncedHeaders: true,
+                    resetCache: uidValidityChanged,
+                    fetchedMessages,
+                    flagUpdates,
+                    reconciledMinUid,
+                };
+            });
+        },
+
         fetchOlderMessages(
             endpoint: MailServerEndpoint,
             folderPath: string,
@@ -1004,7 +1281,7 @@ export function createTcpImapTransport(): ImapTransport {
                         const startSeq = Math.max(1, exists - limit + 1);
                         const fetchTag = nextTag();
                         socket.sendLine(
-                            `${fetchTag} FETCH ${String(startSeq)}:${String(exists)} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                            `${fetchTag} FETCH ${String(startSeq)}:${String(exists)} (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
                         );
                         const fetchRes = await readFetchResponses(
                             socket,
@@ -1042,7 +1319,7 @@ export function createTcpImapTransport(): ImapTransport {
                         if (targetUids.length > 0) {
                             const fetchTag = nextTag();
                             socket.sendLine(
-                                `${fetchTag} UID FETCH ${targetUids.join(",")} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                                `${fetchTag} UID FETCH ${targetUids.join(",")} (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
                             );
                             const fetchRes = await readFetchResponses(
                                 socket,
@@ -1119,7 +1396,7 @@ export function createTcpImapTransport(): ImapTransport {
                 if (missingUids.length > 0) {
                     const fetchTag = nextTag();
                     socket.sendLine(
-                        `${fetchTag} UID FETCH ${missingUids.join(",")} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (${FETCH_HEADER_FIELDS})])`,
+                        `${fetchTag} UID FETCH ${missingUids.join(",")} (${HEADER_AND_SNIPPET_FETCH_ITEMS})`,
                     );
                     const fetchRes = await readFetchResponses(
                         socket,
@@ -1159,13 +1436,13 @@ export function createTcpImapTransport(): ImapTransport {
                 );
                 assertImapOk(fetchRes.status, `UID FETCH body ${folderPath}`);
 
-                const matching = fetchRes.items.find((item) => item.headersRaw !== null);
+                const matching = fetchRes.items.find((item) => item.rawMessage !== null);
 
-                if (matching === undefined || matching.headersRaw === null) {
+                if (matching === undefined || matching.rawMessage === null) {
                     throw new Error("Server returned an empty message body.");
                 }
 
-                return matching.headersRaw;
+                return matching.rawMessage;
             });
         },
 

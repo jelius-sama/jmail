@@ -15,7 +15,7 @@ import { ScrollView, Text, View } from "react-native";
 import { accountsAtom, getAccountDisplayColor } from "@/src/state";
 import { SettingsSection } from "@/src/views";
 
-import type { RootStackParamList } from "./types";
+import type { RootStackParamList } from "@/src/screen/types";
 
 type AccountsNavParamList = {
     settingsAccountDetail: {
@@ -24,7 +24,7 @@ type AccountsNavParamList = {
     };
 };
 
-export function SettingsAccountsScreen(): ReactElement {
+export default function SettingsAccountsScreen(): ReactElement {
     const accounts = useAtomValue(accountsAtom);
     const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     const stackNavigation = useNavigation<NativeStackNavigationProp<AccountsNavParamList>>();
@@ -111,5 +111,3 @@ export function SettingsAccountsScreen(): ReactElement {
         </ScrollView>
     );
 }
-
-export default SettingsAccountsScreen;

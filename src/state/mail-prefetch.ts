@@ -5,10 +5,10 @@
 
 import { logInfo, logWarn } from "@/src/utils";
 
-import type { StoredAccount } from "./account";
-import { listMessagesNeedingBodyPrefetch } from "./mail-store";
-import type { StoredMailFolder, StoredMailMessage } from "./mail-store";
-import { loadMessageBody } from "./message-actions";
+import type { StoredAccount } from "@/src/state/account";
+import { listMessagesNeedingBodyPrefetch } from "@/src/state/mail-store";
+import type { StoredMailFolder, StoredMailMessage } from "@/src/state/mail-store";
+import { loadMessageBody } from "@/src/state/message-actions";
 
 export const PREFETCH_BATCH_LIMIT = 15;
 export const PREFETCH_BACKGROUND_BATCH_LIMIT = 8;

@@ -19,7 +19,7 @@ export {
     setAccountPgpKeyId,
     updateAccount,
     validateOnboardingForm,
-} from "./account";
+} from "@/src/state/account";
 export type {
     AccountCredentials,
     AccountUpdateInput,
@@ -27,12 +27,12 @@ export type {
     OnboardingValidationErrors,
     ServerFieldErrors,
     StoredAccount,
-} from "./account";
+} from "@/src/state/account";
 export {
     BACKGROUND_SYNC_TASK_NAME,
     registerBackgroundSyncAsync,
     unregisterBackgroundSyncAsync,
-} from "./background-sync";
+} from "@/src/state/background-sync";
 export {
     deleteDraft,
     deleteDraftsForAccount,
@@ -44,17 +44,23 @@ export {
     saveDraft,
     setDraftRemoteLocation,
     syncDraftToImapAsync,
-} from "./drafts";
-export type { DraftMode, DraftSigningOverride, SaveDraftInput, StoredDraft } from "./drafts";
+} from "@/src/state/drafts";
+export type {
+    DraftMode,
+    DraftSigningOverride,
+    SaveDraftInput,
+    StoredDraft,
+} from "@/src/state/drafts";
 export {
     PREFETCH_BACKGROUND_BATCH_LIMIT,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
     prefetchRecentMessageBodies,
-} from "./mail-prefetch";
-export type { PrefetchOptions } from "./mail-prefetch";
+} from "@/src/state/mail-prefetch";
+export type { PrefetchOptions } from "@/src/state/mail-prefetch";
 export {
     applyAccountSyncResults,
+    applyFolderSyncResult,
     applyOlderMessagesResult,
     clearAllMailCache,
     deleteMailForAccount,
@@ -74,14 +80,14 @@ export {
     saveCachedWkdKey,
     updateLocalMessageFlags,
     upsertFetchedMessages,
-} from "./mail-store";
+} from "@/src/state/mail-store";
 export type {
     MailCacheStats,
     StoredMailFolder,
     StoredMailMessage,
     StoredMessageBody,
     StoredWkdKey,
-} from "./mail-store";
+} from "@/src/state/mail-store";
 export {
     ACCOUNT_BADGE_COLORS,
     canLoadMoreForFilter,
@@ -99,8 +105,14 @@ export {
     selectedAccountIdAtom,
     shouldRunAutoSync,
     syncAllAccounts,
-} from "./mail-sync";
-export type { FolderFilter, MailSyncSource, MailSyncStatus, SyncCallbacks } from "./mail-sync";
+    syncFoldersForFilter,
+} from "@/src/state/mail-sync";
+export type {
+    FolderFilter,
+    MailSyncSource,
+    MailSyncStatus,
+    SyncCallbacks,
+} from "@/src/state/mail-sync";
 export {
     archiveMessageAction,
     decryptMessageAction,
@@ -110,8 +122,18 @@ export {
     moveMessageToInboxAction,
     setMessageFlagsAction,
     verifyMessagePgpAction,
-} from "./message-actions";
-export type { DecryptedMessageResult } from "./message-actions";
+} from "@/src/state/message-actions";
+export type { DecryptedMessageResult } from "@/src/state/message-actions";
+export {
+    clearHandledNotificationResponse,
+    clearNotifiedMessageIds,
+    configureNotificationHandler,
+    configureNotificationsAsync,
+    NEW_MAIL_CHANNEL_ID,
+    notifyNewMessagesAsync,
+    parseNotificationTarget,
+} from "@/src/state/notifications";
+export type { NotificationMessageTarget } from "@/src/state/notifications";
 export {
     clearStoredKeyPassphrase,
     deletePgpKey,
@@ -123,8 +145,13 @@ export {
     migrateLegacyPgpKeysAsync,
     pgpKeysAtom,
     saveStoredKeyPassphrase,
-} from "./pgp-keys";
-export type { ImportPgpKeyOptions, PgpKeyKind, PgpKeySource, StoredPgpKey } from "./pgp-keys";
+} from "@/src/state/pgp-keys";
+export type {
+    ImportPgpKeyOptions,
+    PgpKeyKind,
+    PgpKeySource,
+    StoredPgpKey,
+} from "@/src/state/pgp-keys";
 export {
     DEFAULT_ACCOUNT_SETTINGS,
     DEFAULT_MAIL_SETTINGS,
@@ -133,14 +160,14 @@ export {
     MAIL_SETTINGS_STORAGE_KEY,
     mailSettingsAtom,
     readStoredMailSettings,
-} from "./settings";
+} from "@/src/state/settings";
 export type {
     AccountDefaults,
     MailSettings,
     MimeFilterAction,
     MimeFilters,
     WkdSettings,
-} from "./settings";
-export { createSQLiteJSONStorage, sqliteStorage } from "./storage";
-export { THEME_OPTIONS, themePreferenceAtom } from "./theme";
-export type { ThemeOption, ThemePreference } from "./theme";
+} from "@/src/state/settings";
+export { createSQLiteJSONStorage, sqliteStorage } from "@/src/state/storage";
+export { THEME_OPTIONS, themePreferenceAtom } from "@/src/state/theme";
+export type { ThemeOption, ThemePreference } from "@/src/state/theme";

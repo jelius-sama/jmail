@@ -30,16 +30,16 @@ import {
     getAccountPgpPassphrase,
     getAccountPgpPrivateKey,
     saveAccountPgpPassphrase,
-} from "./account";
+} from "@/src/state/account";
 import {
     clearStoredKeyPassphrase,
     getDecryptedPrivateKeyArmored,
     getPgpKeyByIdOrKeyId,
     getStoredKeyPassphrase,
     saveStoredKeyPassphrase,
-} from "./pgp-keys";
-import { readStoredMailSettings } from "./settings";
-import type { StoredAccount } from "./account";
+} from "@/src/state/pgp-keys";
+import { readStoredMailSettings } from "@/src/state/settings";
+import type { StoredAccount } from "@/src/state/account";
 import {
     getCachedMessageBody,
     getCachedWkdKey,
@@ -49,13 +49,13 @@ import {
     saveCachedMessageBody,
     saveCachedWkdKey,
     updateLocalMessageFlags,
-} from "./mail-store";
+} from "@/src/state/mail-store";
 import type {
     StoredMailFolder,
     StoredMailMessage,
     StoredMessageBody,
     StoredWkdKey,
-} from "./mail-store";
+} from "@/src/state/mail-store";
 
 async function buildEndpoint(account: StoredAccount): Promise<MailServerEndpoint> {
     const credentials = await getAccountCredentials(account);

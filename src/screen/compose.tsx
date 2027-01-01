@@ -82,7 +82,7 @@ import {
 import type { DraftSigningOverride, StoredAccount, StoredDraft } from "@/src/state";
 import { logError, logInfo, logWarn } from "@/src/utils";
 
-import type { RootStackParamList } from "./types";
+import type { RootStackParamList } from "@/src/screen/types";
 
 type ComposeScreenProps = NativeStackScreenProps<RootStackParamList, "compose">;
 
@@ -111,7 +111,7 @@ function buildInitialBody(rawBody: string | null, account: StoredAccount | null)
     return signature;
 }
 
-export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactElement {
+export default function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
@@ -1174,5 +1174,3 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
         </>
     );
 }
-
-export default ComposeScreen;

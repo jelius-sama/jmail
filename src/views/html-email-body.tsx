@@ -23,7 +23,7 @@ const DEFAULT_WEBVIEW_HEIGHT = 240;
 const MIN_WEBVIEW_HEIGHT = 120;
 const MAX_WEBVIEW_HEIGHT = 6000;
 
-export function HtmlEmailBody({
+export default function HtmlEmailBody({
     html,
     hasRemoteImages,
     inlineCidDataUrls,
@@ -136,5 +136,3 @@ export function HtmlEmailBody({
         </View>
     );
 }
-
-export default HtmlEmailBody;

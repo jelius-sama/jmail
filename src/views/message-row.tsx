@@ -9,6 +9,8 @@ import type { MenuTriggerRef } from "heroui-native";
 import { useRef } from "react";
 import type { ComponentProps, ReactElement } from "react";
 import { Pressable, Text, View } from "react-native";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import type { StoredMailMessage } from "@/src/state";
 
@@ -139,7 +141,7 @@ function formatMessageTimestamp(dateMs: number, nowMs: number): string {
     });
 }
 
-export function MessageRow({
+export default function MessageRow({
     message,
     accountColor,
     nowMs,
@@ -151,7 +153,9 @@ export function MessageRow({
     onAction,
 }: MessageRowProps): ReactElement {
     const menuTriggerRef = useRef<MenuTriggerRef | null>(null);
-    const [foreground, danger, warning, muted] = useThemeColor([
+    const swipeableRef = useRef<SwipeableMethods | null>(null);
+    const [accentForeground, foreground, danger, warning, muted] = useThemeColor([
+        "accent-foreground",
         "foreground",
         "danger",
         "warning",
@@ -167,98 +171,202 @@ export function MessageRow({
     const standardActions = actions.filter((item) => !item.destructive);
     const destructiveActions = actions.filter((item) => item.destructive);
 
-    return (
-        <Menu presentation="popover">
-            <View className="relative">
-                <Menu.Trigger ref={menuTriggerRef} asChild>
-                    <Pressable pointerEvents="none" className="absolute inset-0" />
-                </Menu.Trigger>
+    const isInArchive = message.folderSpecialUse === "archive";
+    const isInTrash = message.folderSpecialUse === "trash";
+    const moveActionId: MessageQuickAction = isInArchive
+        ? "unarchive"
+        : isInTrash
+          ? "restore"
+          : "archive";
+    const moveActionIcon: IoniconName = isInArchive
+        ? "arrow-up-circle-outline"
+        : isInTrash
+          ? "return-up-back-outline"
+          : "archive-outline";
+    const moveActionLabel = isInArchive ? "Unarchive" : isInTrash ? "Restore" : "Archive";
+    const deleteActionId: MessageQuickAction = isInTrash ? "delete-forever" : "delete";
+    const deleteActionLabel = isInTrash ? "Delete" : "Delete";
 
+    function runSwipeAction(action: MessageQuickAction): void {
+        if (swipeableRef.current !== null) {
+            swipeableRef.current.close();
+        }
+
+        onAction(action, message);
+    }
+
+    function renderLeftActions(): ReactElement {
+        return (
+            <View className="flex-row border-b border-border">
                 <Pressable
-                    delayLongPress={320}
-                    className="flex-row items-center gap-3 border-b border-border bg-background px-4 py-3 active:bg-surface"
+                    className="w-20 items-center justify-center gap-1 bg-accent"
                     onPress={() => {
-                        onPress(message);
-                    }}
-                    onLongPress={() => {
-                        if (menuTriggerRef.current !== null) {
-                            menuTriggerRef.current.open();
-                        }
+                        runSwipeAction("toggle-read");
                     }}
                 >
-                    <View
-                        className={
-                            hasUnread
-                                ? "absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-accent"
-                                : "hidden"
-                        }
+                    <Ionicons
+                        name={message.isSeen ? "mail-unread-outline" : "mail-open-outline"}
+                        size={20}
+                        color={accentForeground}
                     />
-
-                    <View className="relative h-11 w-11 items-center justify-center rounded-full bg-surface-secondary">
-                        <Text className="text-sm font-semibold text-foreground">{initials}</Text>
-                        <View
-                            className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-background"
-                            style={{ backgroundColor: accountColor }}
-                        />
-                    </View>
-
-                    <View className="flex-1 gap-0.5">
-                        <View className="flex-row items-center justify-between gap-2">
-                            <Text
-                                numberOfLines={1}
-                                className={
-                                    hasUnread
-                                        ? "flex-1 text-base font-semibold text-foreground"
-                                        : "flex-1 text-base font-normal text-foreground"
-                                }
-                            >
-                                {senderLabel}
-                            </Text>
-                            <View className="flex-row items-center gap-1.5">
-                                {threadCount > 1 ? (
-                                    <View className="rounded-full bg-surface-secondary px-1.5 py-0.5">
-                                        <Text className="text-xs font-semibold text-muted">
-                                            {String(threadCount)}
-                                        </Text>
-                                    </View>
-                                ) : null}
-                                <Text
-                                    className={
-                                        hasUnread
-                                            ? "text-xs font-semibold text-accent"
-                                            : "text-xs font-normal text-muted"
-                                    }
-                                >
-                                    {timestamp}
-                                </Text>
-                            </View>
-                        </View>
-
-                        <View className="flex-row items-center gap-1.5">
-                            <Text
-                                numberOfLines={1}
-                                className={
-                                    hasUnread
-                                        ? "flex-1 text-sm font-medium text-foreground"
-                                        : "flex-1 text-sm font-normal text-muted"
-                                }
-                            >
-                                {message.subject}
-                            </Text>
-                            {hasAttachment ? (
-                                <Ionicons name="attach-outline" size={14} color={muted} />
-                            ) : null}
-                            {hasFlagged ? <Ionicons name="star" size={13} color={warning} /> : null}
-                        </View>
-
-                        {message.snippet.length > 0 ? (
-                            <Text numberOfLines={1} className="text-xs text-muted">
-                                {message.snippet}
-                            </Text>
-                        ) : null}
-                    </View>
+                    <Text className="text-xs font-semibold text-accent-foreground">
+                        {message.isSeen ? "Unread" : "Read"}
+                    </Text>
+                </Pressable>
+                <Pressable
+                    className="w-20 items-center justify-center gap-1"
+                    style={{ backgroundColor: warning }}
+                    onPress={() => {
+                        runSwipeAction("toggle-star");
+                    }}
+                >
+                    <Ionicons
+                        name={message.isFlagged ? "star" : "star-outline"}
+                        size={20}
+                        color="#11111b"
+                    />
+                    <Text className="text-xs font-semibold" style={{ color: "#11111b" }}>
+                        {message.isFlagged ? "Unstar" : "Star"}
+                    </Text>
                 </Pressable>
             </View>
+        );
+    }
+
+    function renderRightActions(): ReactElement {
+        return (
+            <View className="flex-row border-b border-border">
+                <Pressable
+                    className="w-20 items-center justify-center gap-1 bg-surface-tertiary"
+                    onPress={() => {
+                        runSwipeAction(moveActionId);
+                    }}
+                >
+                    <Ionicons name={moveActionIcon} size={20} color={foreground} />
+                    <Text className="text-xs font-semibold text-foreground">{moveActionLabel}</Text>
+                </Pressable>
+                <Pressable
+                    className="w-20 items-center justify-center gap-1 bg-danger"
+                    onPress={() => {
+                        runSwipeAction(deleteActionId);
+                    }}
+                >
+                    <Ionicons name="trash-outline" size={20} color="#11111b" />
+                    <Text className="text-xs font-semibold" style={{ color: "#11111b" }}>
+                        {deleteActionLabel}
+                    </Text>
+                </Pressable>
+            </View>
+        );
+    }
+
+    return (
+        <Menu presentation="popover">
+            <ReanimatedSwipeable
+                ref={swipeableRef}
+                friction={2}
+                leftThreshold={48}
+                rightThreshold={48}
+                overshootLeft={false}
+                overshootRight={false}
+                renderLeftActions={renderLeftActions}
+                renderRightActions={renderRightActions}
+            >
+                <View className="relative">
+                    <Menu.Trigger ref={menuTriggerRef} asChild>
+                        <Pressable pointerEvents="none" className="absolute inset-0" />
+                    </Menu.Trigger>
+
+                    <Pressable
+                        delayLongPress={320}
+                        className="flex-row items-center gap-3 border-b border-border bg-background px-4 py-3 active:bg-surface"
+                        onPress={() => {
+                            onPress(message);
+                        }}
+                        onLongPress={() => {
+                            if (menuTriggerRef.current !== null) {
+                                menuTriggerRef.current.open();
+                            }
+                        }}
+                    >
+                        <View
+                            className={
+                                hasUnread
+                                    ? "absolute top-2 bottom-2 left-0 w-1 rounded-r-full bg-accent"
+                                    : "hidden"
+                            }
+                        />
+
+                        <View className="relative h-11 w-11 items-center justify-center rounded-full bg-surface-secondary">
+                            <Text className="text-sm font-semibold text-foreground">
+                                {initials}
+                            </Text>
+                            <View
+                                className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-background"
+                                style={{ backgroundColor: accountColor }}
+                            />
+                        </View>
+
+                        <View className="flex-1 gap-0.5">
+                            <View className="flex-row items-center justify-between gap-2">
+                                <Text
+                                    numberOfLines={1}
+                                    className={
+                                        hasUnread
+                                            ? "flex-1 text-base font-semibold text-foreground"
+                                            : "flex-1 text-base font-normal text-foreground"
+                                    }
+                                >
+                                    {senderLabel}
+                                </Text>
+                                <View className="flex-row items-center gap-1.5">
+                                    {threadCount > 1 ? (
+                                        <View className="rounded-full bg-surface-secondary px-1.5 py-0.5">
+                                            <Text className="text-xs font-semibold text-muted">
+                                                {String(threadCount)}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                    <Text
+                                        className={
+                                            hasUnread
+                                                ? "text-xs font-semibold text-accent"
+                                                : "text-xs font-normal text-muted"
+                                        }
+                                    >
+                                        {timestamp}
+                                    </Text>
+                                </View>
+                            </View>
+
+                            <View className="flex-row items-center gap-1.5">
+                                <Text
+                                    numberOfLines={1}
+                                    className={
+                                        hasUnread
+                                            ? "flex-1 text-sm font-medium text-foreground"
+                                            : "flex-1 text-sm font-normal text-muted"
+                                    }
+                                >
+                                    {message.subject}
+                                </Text>
+                                {hasAttachment ? (
+                                    <Ionicons name="attach-outline" size={14} color={muted} />
+                                ) : null}
+                                {hasFlagged ? (
+                                    <Ionicons name="star" size={13} color={warning} />
+                                ) : null}
+                            </View>
+
+                            {message.snippet.length > 0 ? (
+                                <Text numberOfLines={1} className="text-xs text-muted">
+                                    {message.snippet}
+                                </Text>
+                            ) : null}
+                        </View>
+                    </Pressable>
+                </View>
+            </ReanimatedSwipeable>
 
             <Menu.Portal>
                 <Menu.Overlay className="bg-black/35" />
@@ -312,5 +420,3 @@ export function MessageRow({
         </Menu>
     );
 }
-
-export default MessageRow;

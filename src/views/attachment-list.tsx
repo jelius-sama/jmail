@@ -59,7 +59,7 @@ function sanitizeFilename(name: string): string {
     return name.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
-export function AttachmentList({ attachments }: AttachmentListProps): ReactElement | null {
+export default function AttachmentList({ attachments }: AttachmentListProps): ReactElement | null {
     const { toast } = useToast();
     const [busyId, setBusyId] = useState<string | null>(null);
     const [accent, muted] = useThemeColor(["accent", "muted"]);
@@ -162,5 +162,3 @@ export function AttachmentList({ attachments }: AttachmentListProps): ReactEleme
         </View>
     );
 }
-
-export default AttachmentList;

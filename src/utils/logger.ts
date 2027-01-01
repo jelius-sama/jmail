@@ -5,7 +5,7 @@
 
 import type { SQLiteDatabase } from "expo-sqlite";
 
-import { getAppDatabase } from "./database";
+import { getAppDatabase } from "@/src/utils/database";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

@@ -46,7 +46,7 @@ import {
 import { logError } from "@/src/utils";
 import { SettingsSection } from "@/src/views";
 
-import type { MailStackParamList, SettingsStackParamList } from "./types";
+import type { MailStackParamList, SettingsStackParamList } from "@/src/screen/types";
 
 type SettingsAccountDetailScreenProps =
     | NativeStackScreenProps<SettingsStackParamList, "settingsAccountDetail">
@@ -70,7 +70,7 @@ function parsePort(text: string): number | null {
     return parsed;
 }
 
-export function SettingsAccountDetailScreen({
+export default function SettingsAccountDetailScreen({
     navigation,
     route,
 }: SettingsAccountDetailScreenProps): ReactElement {
@@ -681,5 +681,3 @@ export function SettingsAccountDetailScreen({
         </>
     );
 }
-
-export default SettingsAccountDetailScreen;

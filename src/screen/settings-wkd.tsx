@@ -50,7 +50,7 @@ interface DiscoveredWkdKey {
     userIds: Array<string>;
 }
 
-export function SettingsWkdScreen(): ReactElement {
+export default function SettingsWkdScreen(): ReactElement {
     const { toast } = useToast();
     const [mailSettings, setMailSettings] = useAtom(mailSettingsAtom);
     const setPgpKeys = useSetAtom(pgpKeysAtom);
@@ -343,5 +343,3 @@ export function SettingsWkdScreen(): ReactElement {
         </ScrollView>
     );
 }
-
-export default SettingsWkdScreen;

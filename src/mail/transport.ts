@@ -38,6 +38,7 @@ export interface ImapMessageHeader {
     isDraft: boolean;
     hasAttachmentHint: boolean;
     inReplyTo: string | null;
+    referencesHeader: string | null;
 }
 
 export interface ImapMessageFlags {
@@ -142,6 +143,12 @@ export interface ImapTransport {
         folderStates: ReadonlyArray<ImapFolderSyncState>,
         options: ImapSyncOptions,
     ) => Promise<ImapSyncAccountResult>;
+    syncFolder: (
+        endpoint: MailServerEndpoint,
+        mailbox: ImapMailbox,
+        prevState: ImapFolderSyncState | null,
+        initialLimit: number,
+    ) => Promise<ImapFolderSyncResult>;
     fetchOlderMessages: (
         endpoint: MailServerEndpoint,
         folderPath: string,
@@ -206,6 +213,9 @@ export function createUnavailableImapTransport(): ImapTransport {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
         syncAccount(): Promise<ImapSyncAccountResult> {
+            return Promise.reject(new TransportUnavailableError("IMAP"));
+        },
+        syncFolder(): Promise<ImapFolderSyncResult> {
             return Promise.reject(new TransportUnavailableError("IMAP"));
         },
         fetchOlderMessages(): Promise<ImapOlderMessagesResult> {

@@ -35,8 +35,8 @@ import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
 import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
-import { runMessageQuickAction } from "./message-quick-action";
-import type { MailStackParamList, MainTabParamList, RootStackParamList } from "./types";
+import { runMessageQuickAction } from "@/src/screen/message-quick-action";
+import type { MailStackParamList, MainTabParamList, RootStackParamList } from "@/src/screen/types";
 
 type HomeScreenProps = CompositeScreenProps<
     NativeStackScreenProps<MailStackParamList, "mailList">,
@@ -53,7 +53,7 @@ function formatSyncTime(timestampMs: number): string {
     });
 }
 
-export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
+export default function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
     const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
     useScrollToTop(listRef);
@@ -504,5 +504,3 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         </View>
     );
 }
-
-export default HomeScreen;

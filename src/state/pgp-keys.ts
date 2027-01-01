@@ -22,8 +22,8 @@ import {
     legacyPgpPrivateKeyStorageKey,
     listAccounts,
     setAccountPgpKeyId,
-} from "./account";
-import type { StoredAccount } from "./account";
+} from "@/src/state/account";
+import type { StoredAccount } from "@/src/state/account";
 
 export type PgpKeyKind = "private" | "public";
 export type PgpKeySource = "import" | "wkd";

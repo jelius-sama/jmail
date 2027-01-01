@@ -59,6 +59,11 @@ an Expo SDK, Expo Services, or React Native API:
 - Prefer recommended Expo modules over third-party libraries.
 - Use `useSafeAreaInsets()` on Uniwind `<View>` (Uniwind does not wrap
   `react-native-safe-area-context`'s `SafeAreaView`).
+- Track SQLite schema changes in `src/utils/database.ts` using the `schema_meta`
+  table (`MIGRATIONS` + `SCHEMA_VERSION`, currently `5`) and guard
+  `ALTER TABLE ... ADD COLUMN` statements with `PRAGMA table_info(...)` checks.
+  Never read or bump `PRAGMA user_version` — `expo-sqlite/kv-store` shares
+  `jmail.db` and owns `PRAGMA user_version`.
 - Before declaring a task done, run `npm run format:check`, `npm run lint`, and
   `npm run typecheck`.
 - Implement standards- and protocol-backed features thoroughly: read the

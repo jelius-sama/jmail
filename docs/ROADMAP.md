@@ -46,8 +46,8 @@ multi-message thread cards with jump buttons, body prefetching and snippets,
 OpenPGP/WKD signature verification, and PGP/MIME decryption with
 `expo-secure-store` passphrase persistence. Remaining follow-ups:
 
-- Populate `snippet` previews proactively during initial header sync (currently
-  populated when a message body is prefetched or opened).
+- ~~Populate `snippet` previews proactively during initial header sync (currently
+  populated when a message body is prefetched or opened).~~
 - ~~Wire **Reply** and **Forward** buttons to the Compose screen once built.~~
 
 ## Compose
@@ -81,13 +81,13 @@ recent-body prefetching, folder-scoped thread grouping (`Message-ID` /
 `In-Reply-To` with strict `Re:`/`Fwd:` fallback), and anchored HeroUI dropdown
 context menus on message rows. Remaining follow-ups:
 
-- On-demand header sync when opening non-special/custom folders inside the
-  `Folders` tab (currently only special-use folders sync headers).
-- Folder-scoped pull-to-refresh (refresh only the open folder/account instead
-  of syncing every account).
-- Swipe actions on message rows (archive, delete, mark read, star).
-- Fetch and index `References` headers alongside `In-Reply-To` for multi-hop
-  threading.
+- ~~On-demand header sync when opening non-special/custom folders inside the
+  `Folders` tab (currently only special-use folders sync headers).~~
+- ~~Folder-scoped pull-to-refresh (refresh only the open folder/account instead
+  of syncing every account).~~
+- ~~Swipe actions on message rows (archive, delete, mark read, star).~~
+- ~~Fetch and index `References` headers alongside `In-Reply-To` for multi-hop
+  threading.~~
 
 ## OpenPGP engine
 
@@ -105,12 +105,22 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
 
 ## Platform, storage, and releases
 
-- **SQLite migrations:** centralized versioned migrations (`schema_meta` table,
-  currently at `SCHEMA_VERSION = 4` in `src/utils/database.ts`, kept separate
-  from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
-  bump the version when adding new tables or columns.
-- **Notifications:** FOSS-friendly new-mail notifications on Android (no
-  proprietary push requirement).
+- ~~**SQLite migrations:** centralized versioned migrations (`schema_meta` table,
+  currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`).~~
+- ~~**Notifications:** FOSS-friendly local new-mail notifications via
+  `expo-notifications` (`enableRemoteNotifications: false`, no FCM/APNs),
+  in-memory `IMAP IDLE` background listening, and foreground/background/cold-
+  start tap routing.~~
+- **Android `jmaild` background daemon (Expo Config Plugin):** add a dedicated
+  config plugin (do not edit `android/` by hand) shipping a native Foreground
+  Service (`startForeground()` with a low-priority ongoing notification,
+  `START_STICKY` for OOM restart, and a `BOOT_COMPLETED` receiver) to keep
+  push-free `IMAP IDLE` alive after swiping away or OOM kills. Account for
+  Android 14+/15+ `foregroundServiceType` restrictions (`dataSync` is capped at
+  6h/24h on Android 15+; evaluate `remoteMessaging` and/or battery-optimization
+  exemptions) and verify compilation via Android Gradle builds. (iOS has no
+  persistent daemon entitlement for third-party apps, so background execution
+  remains limited to `BGAppRefreshTask`.)
 - **Android release packaging:** release signing setup and optional multi-ABI
   builds (`armeabi-v7a` alongside `arm64-v8a`) for older FOSS/Android devices.
 - **F-Droid / reproducible build readiness:** audit dependencies and Gradle

@@ -11,7 +11,7 @@ import type {
 } from "@react-navigation/native-stack";
 import { Button, Card, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 
@@ -31,19 +31,20 @@ import {
     mailFoldersAtom,
     mailMessagesAtom,
     mailSyncStatusAtom,
+    resolveTargetFolders,
     searchServerForFilter,
-    syncAllAccounts,
+    syncFoldersForFilter,
 } from "@/src/state";
 import type { StoredDraft, StoredMailFolder, StoredMailMessage } from "@/src/state";
 import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
-import { runMessageQuickAction } from "./message-quick-action";
-import type { FoldersStackParamList, RootStackParamList } from "./types";
+import { runMessageQuickAction } from "@/src/screen/message-quick-action";
+import type { FoldersStackParamList, RootStackParamList } from "@/src/screen/types";
 
 type FolderMessagesScreenProps = NativeStackScreenProps<FoldersStackParamList, "folderMessages">;
 
-export function FolderMessagesScreen({
+export default function FolderMessagesScreen({
     navigation,
     route,
 }: FolderMessagesScreenProps): ReactElement {
@@ -55,7 +56,7 @@ export function FolderMessagesScreen({
     const folders = useAtomValue(mailFoldersAtom);
     const messages = useAtomValue(mailMessagesAtom);
     const [drafts, setDrafts] = useAtom(draftsAtom);
-    const [syncStatus, setSyncStatus] = useAtom(mailSyncStatusAtom);
+    const syncStatus = useAtomValue(mailSyncStatusAtom);
     const setFolders = useSetAtom(mailFoldersAtom);
     const setMessages = useSetAtom(mailMessagesAtom);
     const [searchQuery, setSearchQuery] = useState<string>("");
@@ -63,6 +64,10 @@ export function FolderMessagesScreen({
     const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
     const [serverMatchedIds, setServerMatchedIds] = useState<ReadonlySet<string> | null>(null);
     const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+    const [isRefreshingFolder, setIsRefreshingFolder] = useState<boolean>(false);
+    const [isSyncingFolderBg, setIsSyncingFolderBg] = useState<boolean>(false);
+    const [folderSyncError, setFolderSyncError] = useState<string | null>(null);
+    const autoSyncedRef = useRef<boolean>(false);
     const loadingMoreGuardRef = useRef<boolean>(false);
     const [initialNowMs] = useState<number>(() => Date.now());
     const referenceNowMs =
@@ -171,9 +176,9 @@ export function FolderMessagesScreen({
         return canLoadMoreForFilter(folders, accountId, filter);
     }, [accountId, filter, folders, searchQuery]);
 
-    const isBackgroundSyncing = syncStatus.source === "background";
-    const isManualRefreshing = syncStatus.source === "manual";
-    const isSyncing = syncStatus.source !== "idle";
+    const isBackgroundSyncing = syncStatus.source === "background" || isSyncingFolderBg;
+    const isManualRefreshing = isRefreshingFolder;
+    const isSyncing = syncStatus.source !== "idle" || isRefreshingFolder || isSyncingFolderBg;
 
     function handleSearchChange(nextQuery: string): void {
         setSearchQuery(nextQuery);
@@ -210,16 +215,81 @@ export function FolderMessagesScreen({
             });
     }
 
-    function triggerSync(source: "background" | "manual"): void {
-        void syncAllAccounts(accounts, source, {
-            onStatusChange: setSyncStatus,
-            onCacheUpdated(nextFolders, nextMessages): void {
-                setFolders(nextFolders);
-                setMessages(nextMessages);
-                setDrafts(listDrafts());
+    const triggerSync = useCallback(
+        (source: "background" | "manual"): void => {
+            if (source === "manual") {
+                setIsRefreshingFolder(true);
+            } else {
+                setIsSyncingFolderBg(true);
+            }
+
+            setFolderSyncError(null);
+
+            void syncFoldersForFilter(
+                accounts,
+                folders,
+                accountId,
+                filter,
+                function onCacheUpdated(nextFolders, nextMessages): void {
+                    setFolders(nextFolders);
+                    setMessages(nextMessages);
+                    setDrafts(listDrafts());
+                },
+            )
+                .then(function onFolderSyncDone(errorMessage): void {
+                    if (errorMessage !== null) {
+                        setFolderSyncError(errorMessage);
+                    }
+                })
+                .finally(function onFolderSyncSettled(): void {
+                    if (source === "manual") {
+                        setIsRefreshingFolder(false);
+                    } else {
+                        setIsSyncingFolderBg(false);
+                    }
+                });
+        },
+        [accountId, accounts, filter, folders, setDrafts, setFolders, setMessages],
+    );
+
+    // On-demand header sync when opening non-special/custom folders that haven't synced yet.
+    useEffect(() => {
+        if (autoSyncedRef.current) {
+            return;
+        }
+
+        const targets = resolveTargetFolders(folders, accountId, filter);
+        const needsSync = targets.some((folder) => folder.lastSyncedAt === null);
+
+        if (!needsSync) {
+            return;
+        }
+
+        autoSyncedRef.current = true;
+        let cancelled = false;
+
+        void syncFoldersForFilter(
+            accounts,
+            folders,
+            accountId,
+            filter,
+            function onCacheUpdated(nextFolders, nextMessages): void {
+                if (!cancelled) {
+                    setFolders(nextFolders);
+                    setMessages(nextMessages);
+                    setDrafts(listDrafts());
+                }
             },
+        ).then(function onInitialFolderSyncDone(errorMessage): void {
+            if (!cancelled && errorMessage !== null) {
+                setFolderSyncError(errorMessage);
+            }
         });
-    }
+
+        return function cleanup(): void {
+            cancelled = true;
+        };
+    }, [accountId, accounts, filter, folders, setDrafts, setFolders, setMessages]);
 
     function handleLoadMore(): void {
         if (
@@ -359,11 +429,12 @@ export function FolderMessagesScreen({
                         <Spinner size="sm" color={accent} />
                         <Text className="text-xs text-muted">Syncing mail...</Text>
                     </View>
-                ) : syncStatus.errorMessage !== null && !isManualRefreshing ? (
+                ) : (folderSyncError !== null || syncStatus.errorMessage !== null) &&
+                  !isManualRefreshing ? (
                     <View className="flex-row items-center gap-2 pt-0.5">
                         <Ionicons name="alert-circle-outline" size={14} color={danger} />
                         <Text numberOfLines={1} className="flex-1 text-xs text-danger">
-                            {syncStatus.errorMessage}
+                            {folderSyncError !== null ? folderSyncError : syncStatus.errorMessage}
                         </Text>
                         <Pressable
                             onPress={() => {
@@ -541,5 +612,3 @@ export function FolderMessagesScreen({
         </View>
     );
 }
-
-export default FolderMessagesScreen;
