@@ -10,9 +10,9 @@ import {
     openAuthenticatedImapSocket,
     quoteImapString,
     readTaggedResponse,
-} from "./imap";
-import type { LineSocket } from "./line-socket";
-import type { MailServerEndpoint } from "./transport";
+} from "@/src/mail/imap";
+import type { LineSocket } from "@/src/mail/line-socket";
+import type { MailServerEndpoint } from "@/src/mail/transport";
 
 // Renew IDLE well before the RFC 2177 29-minute server inactivity limit.
 const IDLE_RENEW_MS = 14 * 60 * 1000;

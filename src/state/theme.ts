@@ -5,7 +5,7 @@
 
 import { atomWithStorage } from "jotai/utils";
 
-import { createSQLiteJSONStorage } from "./storage";
+import { createSQLiteJSONStorage } from "@/src/state/storage";
 
 export type ThemePreference = "dark" | "light" | "system";
 

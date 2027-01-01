@@ -66,7 +66,11 @@ import {
     PgpStatusBanner,
 } from "@/src/views";
 
-import type { FoldersStackParamList, MailStackParamList, RootStackParamList } from "./types";
+import type {
+    FoldersStackParamList,
+    MailStackParamList,
+    RootStackParamList,
+} from "@/src/screen/types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -137,7 +141,7 @@ function HeaderDetailRow({ label, value }: { label: string; value: string }): Re
     );
 }
 
-export function MessageScreen({ navigation, route }: MessageScreenProps): ReactElement {
+export default function MessageScreen({ navigation, route }: MessageScreenProps): ReactElement {
     const { messageId } = route.params;
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
@@ -1881,5 +1885,3 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         </View>
     );
 }
-
-export default MessageScreen;

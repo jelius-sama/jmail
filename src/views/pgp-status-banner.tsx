@@ -22,7 +22,7 @@ export interface PgpStatusBannerProps {
     onCheckWkd: () => void;
 }
 
-export function PgpStatusBanner({
+export default function PgpStatusBanner({
     isSigned,
     isEncrypted,
     isDecrypted,
@@ -212,5 +212,3 @@ export function PgpStatusBanner({
         </View>
     );
 }
-
-export default PgpStatusBanner;

@@ -5,15 +5,15 @@
 
 import { logWarn } from "@/src/utils";
 
-import { openLineSocket } from "./line-socket";
-import type { LineSocket } from "./line-socket";
+import { openLineSocket } from "@/src/mail/line-socket";
+import type { LineSocket } from "@/src/mail/line-socket";
 import {
     decodeMimeEncodedWords,
     hasAttachmentContentType,
     parseAddress,
     parseHeaderBlock,
     parseHeaderDate,
-} from "./mime-headers";
+} from "@/src/mail/mime-headers";
 import type {
     ImapAppendResult,
     ImapFlagPatch,
@@ -29,7 +29,7 @@ import type {
     ImapSyncOptions,
     ImapTransport,
     MailServerEndpoint,
-} from "./transport";
+} from "@/src/mail/transport";
 
 const MAX_UNTAGGED_LINES = 8192;
 const FETCH_HEADER_FIELDS = "FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE";

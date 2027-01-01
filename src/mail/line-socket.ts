@@ -6,7 +6,7 @@
 import { NativeModules, Platform } from "react-native";
 import TcpSocket from "react-native-tcp-socket";
 
-import type { MailSecurity } from "./transport";
+import type { MailSecurity } from "@/src/mail/transport";
 
 type RawSocket = TcpSocket.Socket;
 

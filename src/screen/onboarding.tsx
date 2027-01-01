@@ -45,7 +45,7 @@ import { logError, logInfo } from "@/src/utils";
 import { ServerCredentialsFields } from "@/src/views";
 import type { ServerFormState } from "@/src/views";
 
-import type { RootStackParamList } from "./types";
+import type { RootStackParamList } from "@/src/screen/types";
 
 type OnboardingScreenProps = NativeStackScreenProps<RootStackParamList, "onboarding">;
 

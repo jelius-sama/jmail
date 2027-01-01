@@ -39,12 +39,12 @@ import type { StoredDraft, StoredMailFolder, StoredMailMessage } from "@/src/sta
 import { MessageRow } from "@/src/views";
 import type { MessageQuickAction } from "@/src/views";
 
-import { runMessageQuickAction } from "./message-quick-action";
-import type { FoldersStackParamList, RootStackParamList } from "./types";
+import { runMessageQuickAction } from "@/src/screen/message-quick-action";
+import type { FoldersStackParamList, RootStackParamList } from "@/src/screen/types";
 
 type FolderMessagesScreenProps = NativeStackScreenProps<FoldersStackParamList, "folderMessages">;
 
-export function FolderMessagesScreen({
+export default function FolderMessagesScreen({
     navigation,
     route,
 }: FolderMessagesScreenProps): ReactElement {
@@ -612,5 +612,3 @@ export function FolderMessagesScreen({
         </View>
     );
 }
-
-export default FolderMessagesScreen;

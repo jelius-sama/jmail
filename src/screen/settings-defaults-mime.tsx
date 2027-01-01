@@ -66,7 +66,7 @@ function isMimeFilterAction(value: string): value is MimeFilterAction {
     return value === "colorize" || value === "calendar" || value === "plain";
 }
 
-export function SettingsDefaultsMimeScreen(): ReactElement {
+export default function SettingsDefaultsMimeScreen(): ReactElement {
     const muted = useThemeColor("muted");
     const [mailSettings, setMailSettings] = useAtom(mailSettingsAtom);
     const [isCopyToOpen, setIsCopyToOpen] = useState<boolean>(false);
@@ -301,5 +301,3 @@ export function SettingsDefaultsMimeScreen(): ReactElement {
         </>
     );
 }
-
-export default SettingsDefaultsMimeScreen;
