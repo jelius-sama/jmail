@@ -21,7 +21,7 @@ import {
     accountsAtom,
     canLoadMoreForFilter,
     filterMessages,
-    getAccountBadgeColor,
+    getAccountDisplayColor,
     INBOX_FOLDER_FILTER,
     loadMoreMessagesForFilter,
     mailFoldersAtom,
@@ -88,7 +88,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
         const map = new Map<string, string>();
 
         accounts.forEach((account, index) => {
-            map.set(account.id, getAccountBadgeColor(index));
+            map.set(account.id, getAccountDisplayColor(account, index));
         });
 
         return map;
@@ -346,7 +346,7 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
 
                     {accounts.map((account, index) => {
                         const isSelected = selectedAccountId === account.id;
-                        const badgeColor = getAccountBadgeColor(index);
+                        const badgeColor = getAccountDisplayColor(account, index);
                         const unread = inboxUnreadByAccount.get(account.id);
                         const unreadCount = unread !== undefined ? unread : 0;
 

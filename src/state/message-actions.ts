@@ -31,6 +31,13 @@ import {
     getAccountPgpPrivateKey,
     saveAccountPgpPassphrase,
 } from "./account";
+import {
+    clearStoredKeyPassphrase,
+    getDecryptedPrivateKeyArmored,
+    getPgpKeyByIdOrKeyId,
+    getStoredKeyPassphrase,
+    saveStoredKeyPassphrase,
+} from "./pgp-keys";
 import type { StoredAccount } from "./account";
 import {
     getCachedMessageBody,
@@ -197,7 +204,7 @@ export async function lookupSenderWkdKeyAction(
         }
     }
 
-    const result = await lookupWkdKey(normalized);
+    const result = await lookupWkdKey(normalized, null);
 
     if (result === null) {
         return null;
@@ -282,7 +289,15 @@ export async function decryptMessageAction(
     rememberPassphrase: boolean,
     forceRefreshWkd: boolean,
 ): Promise<DecryptedMessageResult> {
-    const privateKeyArmored = await getAccountPgpPrivateKey(account.id);
+    const assignedKey = account.pgpKeyId !== null ? getPgpKeyByIdOrKeyId(account.pgpKeyId) : null;
+    const encryptedPrivateKeyArmored =
+        assignedKey !== null && assignedKey.hasPrivateKey
+            ? await getDecryptedPrivateKeyArmored(assignedKey.id)
+            : null;
+    const privateKeyArmored =
+        encryptedPrivateKeyArmored !== null
+            ? encryptedPrivateKeyArmored
+            : await getAccountPgpPrivateKey(account.id);
 
     if (privateKeyArmored === null || privateKeyArmored.trim().length === 0) {
         return {
@@ -293,7 +308,13 @@ export async function decryptMessageAction(
         };
     }
 
-    const storedPassphrase = passphrase === null ? await getAccountPgpPassphrase(account.id) : null;
+    const useNewKeyStore = assignedKey !== null && encryptedPrivateKeyArmored !== null;
+    const storedPassphrase =
+        passphrase === null
+            ? useNewKeyStore
+                ? await getStoredKeyPassphrase(assignedKey.id)
+                : await getAccountPgpPassphrase(account.id)
+            : null;
     const effectivePassphrase = passphrase !== null ? passphrase : storedPassphrase;
     const usedStoredPassphrase = passphrase === null && storedPassphrase !== null;
 
@@ -315,7 +336,11 @@ export async function decryptMessageAction(
 
     if (decrypted.status !== "decrypted" || decrypted.plaintext === null) {
         if (usedStoredPassphrase && decrypted.status === "needs-passphrase") {
-            await clearAccountPgpPassphrase(account.id);
+            if (useNewKeyStore) {
+                await clearStoredKeyPassphrase(assignedKey.id);
+            } else {
+                await clearAccountPgpPassphrase(account.id);
+            }
         }
 
         return {
@@ -327,7 +352,11 @@ export async function decryptMessageAction(
     }
 
     if (rememberPassphrase && passphrase !== null && passphrase.length > 0) {
-        await saveAccountPgpPassphrase(account.id, passphrase);
+        if (useNewKeyStore) {
+            await saveStoredKeyPassphrase(assignedKey.id, passphrase);
+        } else {
+            await saveAccountPgpPassphrase(account.id, passphrase);
+        }
     }
 
     const content = await parseFullEmailMessage(decrypted.plaintext);

@@ -6,23 +6,66 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useScrollToTop } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Button, ListGroup, Separator, Switch, useThemeColor } from "heroui-native";
-import { useAtomValue } from "jotai";
-import { useRef } from "react";
+import { Button, ListGroup, Separator, Switch, useThemeColor, useToast } from "heroui-native";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
 import type { ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { hasAccountAtom } from "@/src/state";
+import {
+    accountsAtom,
+    deleteAccount,
+    mailFoldersAtom,
+    mailMessagesAtom,
+    mailSettingsAtom,
+    pgpKeysAtom,
+    selectedAccountIdAtom,
+    themePreferenceAtom,
+} from "@/src/state";
+import type { ThemePreference } from "@/src/state";
+import { logError } from "@/src/utils";
 import { SettingsSection } from "@/src/views";
 
 import type { SettingsStackParamList } from "./types";
 
 type SettingsScreenProps = NativeStackScreenProps<SettingsStackParamList, "settingsList">;
 
-function handleNoop(): void {
-    return;
+function formatThemeLabel(preference: ThemePreference): string {
+    if (preference === "light") {
+        return "Latte";
+    }
+
+    if (preference === "system") {
+        return "System";
+    }
+
+    return "Mocha";
+}
+
+function formatAccountsDescription(count: number): string {
+    if (count === 0) {
+        return "No accounts configured";
+    }
+
+    if (count === 1) {
+        return "IMAP and SMTP for 1 account";
+    }
+
+    return `IMAP and SMTP for ${String(count)} accounts`;
+}
+
+function formatKeysDescription(count: number): string {
+    if (count === 0) {
+        return "Import, inspect, unlock, and manage keys";
+    }
+
+    if (count === 1) {
+        return "1 key stored on this device";
+    }
+
+    return `${String(count)} keys stored on this device`;
 }
 
 export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElement {
@@ -30,9 +73,84 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
     const scrollRef = useRef<ScrollViewInstance>(null);
     useScrollToTop(scrollRef);
 
-    const hasAccount = useAtomValue(hasAccountAtom);
+    const { toast } = useToast();
+    const [accounts, setAccounts] = useAtom(accountsAtom);
+    const [mailSettings, setMailSettings] = useAtom(mailSettingsAtom);
+    const pgpKeys = useAtomValue(pgpKeysAtom);
+    const themePreference = useAtomValue(themePreferenceAtom);
+    const setFolders = useSetAtom(mailFoldersAtom);
+    const setMessages = useSetAtom(mailMessagesAtom);
+    const setSelectedAccountId = useSetAtom(selectedAccountIdAtom);
+    const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
+
     const [foreground, muted] = useThemeColor(["foreground", "muted"]);
-    const headerTopPadding = hasAccount ? Math.max(insets.top, 12) : 12;
+    const headerTopPadding = accounts.length > 0 ? Math.max(insets.top, 12) : 12;
+
+    function handleAutoSignChange(nextValue: boolean): void {
+        setMailSettings({
+            ...mailSettings,
+            defaults: {
+                ...mailSettings.defaults,
+                pgpAutoSign: nextValue,
+            },
+        });
+    }
+
+    async function performLogout(): Promise<void> {
+        setIsLoggingOut(true);
+
+        try {
+            for (const account of accounts) {
+                await deleteAccount(account.id);
+            }
+
+            setAccounts([]);
+            setFolders([]);
+            setMessages([]);
+            setSelectedAccountId(null);
+
+            toast.show({
+                variant: "default",
+                label: "Logged out",
+                description: "Removed saved accounts, cached mail, and credentials.",
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } catch (error: unknown) {
+            const details = error instanceof Error ? error.message : String(error);
+            logError("settings", "Failed to log out", details);
+            toast.show({
+                variant: "danger",
+                label: "Could not log out",
+                description: details,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } finally {
+            setIsLoggingOut(false);
+        }
+    }
+
+    function handleLogoutPress(): void {
+        Alert.alert(
+            "Log out of all accounts?",
+            "This removes all saved accounts, cached mail, and stored server credentials from this device.",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Log out",
+                    style: "destructive",
+                    onPress(): void {
+                        void performLogout();
+                    },
+                },
+            ],
+        );
+    }
 
     return (
         <ScrollView
@@ -41,7 +159,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
             contentContainerClassName="gap-5 px-4 pb-8"
             style={{ paddingTop: headerTopPadding }}
         >
-            {hasAccount ? (
+            {accounts.length > 0 ? (
                 <View className="pt-2">
                     <Text className="text-3xl font-bold text-foreground">Settings</Text>
                 </View>
@@ -64,7 +182,10 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
                             </ListGroup.ItemDescription>
                         </ListGroup.ItemContent>
                         <ListGroup.ItemSuffix>
-                            <Switch isSelected onSelectedChange={handleNoop}>
+                            <Switch
+                                isSelected={mailSettings.defaults.pgpAutoSign}
+                                onSelectedChange={handleAutoSignChange}
+                            >
                                 <Switch.Thumb />
                             </Switch>
                         </ListGroup.ItemSuffix>
@@ -81,7 +202,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
                         <ListGroup.ItemContent>
                             <ListGroup.ItemTitle>OpenPGP keys</ListGroup.ItemTitle>
                             <ListGroup.ItemDescription>
-                                Import, inspect, unlock, and manage keys
+                                {formatKeysDescription(pgpKeys.length)}
                             </ListGroup.ItemDescription>
                         </ListGroup.ItemContent>
                         <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
@@ -119,7 +240,7 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
                         <ListGroup.ItemContent>
                             <ListGroup.ItemTitle>Accounts</ListGroup.ItemTitle>
                             <ListGroup.ItemDescription>
-                                IMAP and SMTP for 3 accounts
+                                {formatAccountsDescription(accounts.length)}
                             </ListGroup.ItemDescription>
                         </ListGroup.ItemContent>
                         <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
@@ -199,18 +320,27 @@ export function SettingsScreen({ navigation }: SettingsScreenProps): ReactElemen
                             </ListGroup.ItemDescription>
                         </ListGroup.ItemContent>
                         <ListGroup.ItemSuffix className="flex-row items-center gap-2">
-                            <Text className="text-sm font-semibold text-accent">Mocha</Text>
+                            <Text className="text-sm font-semibold text-accent">
+                                {formatThemeLabel(themePreference)}
+                            </Text>
                             <Ionicons name="chevron-forward" size={16} color={muted} />
                         </ListGroup.ItemSuffix>
                     </ListGroup.Item>
                 </ListGroup>
             </SettingsSection>
 
-            <View className="pt-1">
-                <Button variant="danger-soft" className="w-full" onPress={handleNoop}>
-                    Log out
-                </Button>
-            </View>
+            {accounts.length > 0 ? (
+                <View className="pt-1">
+                    <Button
+                        variant="danger-soft"
+                        className="w-full"
+                        isDisabled={isLoggingOut}
+                        onPress={handleLogoutPress}
+                    >
+                        {isLoggingOut ? "Logging out..." : "Log out"}
+                    </Button>
+                </View>
+            ) : null}
         </ScrollView>
     );
 }

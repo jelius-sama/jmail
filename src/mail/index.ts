@@ -44,10 +44,14 @@ export {
     encodeBytesToBase64,
     formatFingerprint,
     hasWebCryptoSubtle,
+    inspectPgpKeyInput,
     inspectPublicKeyBytes,
     verifyPgpSignedContent,
+    verifyPrivateKeyPassphrase,
 } from "./pgp";
 export type {
+    InspectedPgpKey,
+    ParsedKeyDetails,
     ParsedPublicKeySummary,
     PgpDecryptResult,
     PgpDecryptStatus,
@@ -94,4 +98,4 @@ export type {
     SmtpTransport,
 } from "./transport";
 export { buildWkdLookupUrls, encodeZBase32, lookupWkdKey } from "./wkd";
-export type { WkdLookupMethod, WkdLookupResult, WkdLookupUrls } from "./wkd";
+export type { WkdLookupMethod, WkdLookupOptions, WkdLookupResult, WkdLookupUrls } from "./wkd";
