@@ -1019,6 +1019,30 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         return `${prefix} ${trimmed}`;
     }
 
+    const activeBodyEntry = activeMessage !== null ? bodyById.get(activeMessage.id) : undefined;
+    const activeBody = activeBodyEntry !== undefined ? activeBodyEntry : null;
+    const activeBodyErrorEntry =
+        activeMessage !== null ? errorById.get(activeMessage.id) : undefined;
+    const activeBodyError = activeBodyErrorEntry !== undefined ? activeBodyErrorEntry : null;
+    const activeIsLoadingBody =
+        activeMessage !== null &&
+        (retryingIds.has(activeMessage.id) || (activeBody === null && activeBodyError === null));
+    const activePgpEncrypted =
+        activeBody !== null
+            ? detectPgpEncryptedInMessage(activeBody.attachments, activeBody.textBody)
+            : null;
+    const activeDecrypted =
+        activeMessage !== null ? decryptedBodyById.get(activeMessage.id) : undefined;
+    const activeDecryptState =
+        activeMessage !== null ? decryptStatusById.get(activeMessage.id) : undefined;
+    const activeIsDecrypting =
+        activeMessage !== null &&
+        (decryptingIds.has(activeMessage.id) ||
+            (activePgpEncrypted !== null &&
+                activeDecrypted === undefined &&
+                activeDecryptState === undefined));
+    const activeIsPreparingQuote = activeIsLoadingBody || activeIsDecrypting;
+
     function extractQuoteText(target: StoredMailMessage): string {
         const decrypted = decryptedBodyById.get(target.id);
         const stored = bodyById.get(target.id);
@@ -1031,9 +1055,15 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
             if (decrypted.htmlBody !== null && decrypted.htmlBody.trim().length > 0) {
                 return stripHtmlToPlainText(decrypted.htmlBody).trim();
             }
+
+            return "";
         }
 
         if (stored !== undefined) {
+            if (detectPgpEncryptedInMessage(stored.attachments, stored.textBody) !== null) {
+                return "";
+            }
+
             if (stored.textBody !== null && stored.textBody.trim().length > 0) {
                 return stored.textBody.trim();
             }
@@ -1047,7 +1077,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     }
 
     function handleComposeOpen(action: "Reply" | "Forward"): void {
-        if (activeMessage === null) {
+        if (activeMessage === null || activeIsPreparingQuote) {
             return;
         }
 
@@ -1066,10 +1096,13 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                 storedBody.replyToHeader.trim().length > 0
                     ? storedBody.replyToHeader.trim()
                     : activeMessage.fromAddress;
-            const quotedLines = rawQuote
-                .split(/\r?\n/)
-                .map((line) => `> ${line}`)
-                .join("\n");
+            const quotedLines =
+                rawQuote.length > 0
+                    ? rawQuote
+                          .split(/\r?\n/)
+                          .map((line) => `> ${line}`)
+                          .join("\n")
+                    : "";
             const replyBody =
                 quotedLines.length > 0
                     ? `On ${dateDisplay}, ${senderDisplay} wrote:\n${quotedLines}`
@@ -1809,28 +1842,42 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
             </ScrollView>
 
             <View
-                className="flex-row gap-3 border-t border-border bg-background px-4 pt-3"
+                className="gap-2 border-t border-border bg-background px-4 pt-3"
                 style={{ paddingBottom: bottomPadding }}
             >
-                <Button
-                    className="flex-1"
-                    onPress={() => {
-                        handleComposeOpen("Reply");
-                    }}
-                >
-                    <Ionicons name="arrow-undo-outline" size={18} color={accentForeground} />
-                    <Button.Label>Reply</Button.Label>
-                </Button>
-                <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onPress={() => {
-                        handleComposeOpen("Forward");
-                    }}
-                >
-                    <Ionicons name="arrow-redo-outline" size={18} color={foreground} />
-                    <Button.Label>Forward</Button.Label>
-                </Button>
+                {activeIsPreparingQuote ? (
+                    <View className="flex-row items-center justify-center gap-2">
+                        <Spinner size="sm" color={accent} />
+                        <Text className="text-xs text-muted">
+                            {activeIsDecrypting
+                                ? "Waiting for message decryption..."
+                                : "Loading message..."}
+                        </Text>
+                    </View>
+                ) : null}
+                <View className="flex-row gap-3">
+                    <Button
+                        className="flex-1"
+                        isDisabled={activeIsPreparingQuote}
+                        onPress={() => {
+                            handleComposeOpen("Reply");
+                        }}
+                    >
+                        <Ionicons name="arrow-undo-outline" size={18} color={accentForeground} />
+                        <Button.Label>Reply</Button.Label>
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        className="flex-1"
+                        isDisabled={activeIsPreparingQuote}
+                        onPress={() => {
+                            handleComposeOpen("Forward");
+                        }}
+                    >
+                        <Ionicons name="arrow-redo-outline" size={18} color={foreground} />
+                        <Button.Label>Forward</Button.Label>
+                    </Button>
+                </View>
             </View>
         </View>
     );
