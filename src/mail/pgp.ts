@@ -4,6 +4,7 @@
  */
 
 import { getRandomValues } from "expo-crypto";
+import type * as OpenPgpModule from "openpgp";
 
 import { logError } from "@/src/utils";
 
@@ -131,6 +132,82 @@ export function formatFingerprint(rawHex: string): string {
     return groups.join(" ");
 }
 
+type OpenPgpApi = typeof OpenPgpModule;
+type PacketListInstance = OpenPgpModule.PacketList<OpenPgpModule.AnyPacket>;
+
+interface MutablePacketList {
+    push: (item: unknown) => number;
+}
+
+let cachedOpenPgp: OpenPgpApi | null = null;
+
+async function loadOpenPgp(): Promise<OpenPgpApi> {
+    if (cachedOpenPgp !== null) {
+        return cachedOpenPgp;
+    }
+
+    // Dynamic import prevents openpgp v6 from calling crypto.subtle at app startup.
+    const openpgp = await import("openpgp");
+    const proto = openpgp.PacketList.prototype as unknown as {
+        concat: (...items: Array<unknown>) => PacketListInstance;
+        slice: (start: number | undefined, end: number | undefined) => PacketListInstance;
+        jmailPatchedArraySpecies: boolean | undefined;
+    };
+
+    // Hermes does not honor Symbol.species on Array.prototype.concat / slice for
+    // Array subclasses, so `packets = packets.concat(...)` inside
+    // Message.prototype.verify returns a plain Array missing `filterByTag`.
+    if (proto.jmailPatchedArraySpecies !== true) {
+        proto.concat = function concatPacketList(
+            this: PacketListInstance,
+            ...items: Array<unknown>
+        ): PacketListInstance {
+            const merged = new openpgp.PacketList();
+            const target = merged as unknown as MutablePacketList;
+            const selfItems = Array.prototype.slice.call(this) as Array<unknown>;
+
+            for (let i = 0; i < selfItems.length; i += 1) {
+                target.push(selfItems[i]);
+            }
+
+            for (const item of items) {
+                if (Array.isArray(item)) {
+                    const entryList = item as Array<unknown>;
+
+                    for (let i = 0; i < entryList.length; i += 1) {
+                        target.push(entryList[i]);
+                    }
+                } else {
+                    target.push(item);
+                }
+            }
+
+            return merged;
+        };
+
+        proto.slice = function slicePacketList(
+            this: PacketListInstance,
+            start: number | undefined,
+            end: number | undefined,
+        ): PacketListInstance {
+            const raw = Array.prototype.slice.call(this, start, end) as Array<unknown>;
+            const sliced = new openpgp.PacketList();
+            const target = sliced as unknown as MutablePacketList;
+
+            for (let i = 0; i < raw.length; i += 1) {
+                target.push(raw[i]);
+            }
+
+            return sliced;
+        };
+
+        proto.jmailPatchedArraySpecies = true;
+    }
+
+    cachedOpenPgp = openpgp;
+    return openpgp;
+}
+
 export async function inspectPublicKeyBytes(
     binaryKey: Uint8Array,
 ): Promise<ParsedPublicKeySummary> {
@@ -140,8 +217,7 @@ export async function inspectPublicKeyBytes(
         throw new Error(WEBCRYPTO_MISSING_MESSAGE);
     }
 
-    // Dynamic import prevents openpgp v6 from calling crypto.subtle at app startup.
-    const openpgp = await import("openpgp");
+    const openpgp = await loadOpenPgp();
     const key = await openpgp.readKey({ binaryKey });
     const fingerprint = key.getFingerprint().toUpperCase();
     const keyId = fingerprint.slice(-16);
@@ -184,7 +260,7 @@ export async function verifyPgpSignedContent(
     }
 
     try {
-        const openpgp = await import("openpgp");
+        const openpgp = await loadOpenPgp();
         const key = await openpgp.readKey({ binaryKey: publicKeyBytes });
         const fingerprint = key.getFingerprint().toUpperCase();
         const keyId = fingerprint.slice(-16);
@@ -421,7 +497,7 @@ export async function decryptPgpEncryptedMessage(
     let step = "import-openpgp";
 
     try {
-        const openpgp = await import("openpgp");
+        const openpgp = await loadOpenPgp();
         step = "read-private-key";
         let privateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
 
