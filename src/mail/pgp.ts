@@ -305,6 +305,100 @@ export async function verifyPgpSignedContent(
     }
 }
 
+function collectMissingGlobals(): Array<string> {
+    const missing: Array<string> = [];
+    const scope = globalThis as unknown as Record<string, unknown>;
+
+    for (const name of [
+        "ReadableStream",
+        "WritableStream",
+        "TransformStream",
+        "TextEncoder",
+        "TextDecoder",
+        "btoa",
+        "atob",
+        "Buffer",
+    ]) {
+        if (typeof scope[name] !== "function") {
+            missing.push(name);
+        }
+    }
+
+    const cryptoVal = scope["crypto"];
+
+    if (typeof cryptoVal !== "object" || cryptoVal === null) {
+        missing.push("crypto");
+        return missing;
+    }
+
+    const cryptoRecord = cryptoVal as Record<string, unknown>;
+
+    if (typeof cryptoRecord["getRandomValues"] !== "function") {
+        missing.push("crypto.getRandomValues");
+    }
+
+    const subtleVal = cryptoRecord["subtle"];
+
+    if (typeof subtleVal !== "object" || subtleVal === null) {
+        missing.push("crypto.subtle");
+        return missing;
+    }
+
+    const subtleRecord = subtleVal as Record<string, unknown>;
+
+    for (const method of [
+        "digest",
+        "importKey",
+        "exportKey",
+        "encrypt",
+        "decrypt",
+        "sign",
+        "verify",
+        "deriveBits",
+        "deriveKey",
+        "wrapKey",
+        "unwrapKey",
+        "generateKey",
+    ]) {
+        if (typeof subtleRecord[method] !== "function") {
+            missing.push(`crypto.subtle.${method}`);
+        }
+    }
+
+    return missing;
+}
+
+function formatDecryptError(
+    step: string,
+    error: unknown,
+): { message: string; stack: string | null } {
+    const baseMessage = error instanceof Error ? error.message : String(error);
+    const stack = error instanceof Error && error.stack !== undefined ? error.stack : null;
+    const lines: Array<string> = [`${baseMessage} [step: ${step}]`];
+
+    if (error instanceof Error) {
+        const cause = (error as { cause: unknown }).cause;
+
+        if (cause instanceof Error) {
+            lines.push(`Cause: ${cause.name}: ${cause.message}`);
+
+            if (cause.stack !== undefined) {
+                lines.push(cause.stack.split("\n").slice(0, 5).join("\n"));
+            }
+        } else if (stack !== null) {
+            lines.push(stack.split("\n").slice(0, 5).join("\n"));
+        }
+    }
+
+    const missing = collectMissingGlobals();
+
+    if (missing.length > 0) {
+        lines.push(`Missing: ${missing.join(", ")}`);
+    }
+
+    return { message: lines.join("\n"), stack };
+}
+
 export async function decryptPgpEncryptedMessage(
     armoredMessage: string,
     privateKeyArmored: string,
@@ -324,8 +418,11 @@ export async function decryptPgpEncryptedMessage(
         };
     }
 
+    let step = "import-openpgp";
+
     try {
         const openpgp = await import("openpgp");
+        step = "read-private-key";
         let privateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
 
         if (!privateKey.isDecrypted()) {
@@ -339,6 +436,7 @@ export async function decryptPgpEncryptedMessage(
             }
 
             try {
+                step = "decrypt-private-key";
                 privateKey = await openpgp.decryptKey({ privateKey, passphrase });
             } catch {
                 return {
@@ -350,11 +448,14 @@ export async function decryptPgpEncryptedMessage(
             }
         }
 
+        step = "read-verification-key";
         const verificationKey =
             verificationPublicKeyBytes !== null
                 ? await openpgp.readKey({ binaryKey: verificationPublicKeyBytes })
                 : null;
+        step = "read-message";
         const message = await openpgp.readMessage({ armoredMessage });
+        step = "decrypt-message";
         const result = await openpgp.decrypt({
             message,
             decryptionKeys: privateKey,
@@ -365,6 +466,7 @@ export async function decryptPgpEncryptedMessage(
         let verification: PgpVerificationResult | null = null;
 
         if (result.signatures.length > 0) {
+            step = "inspect-signature";
             const firstSig = result.signatures[0];
             const sigKeyId = firstSig.keyID.toHex().toUpperCase();
 
@@ -411,14 +513,13 @@ export async function decryptPgpEncryptedMessage(
             errorMessage: null,
         };
     } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        const stack = error instanceof Error && error.stack !== undefined ? error.stack : null;
-        logError("pgp", `OpenPGP decryption failed: ${message}`, stack);
+        const formatted = formatDecryptError(step, error);
+        logError("pgp", `OpenPGP decryption failed: ${formatted.message}`, formatted.stack);
         return {
             status: "error",
             plaintext: null,
             verification: null,
-            errorMessage: message,
+            errorMessage: formatted.message,
         };
     }
 }
