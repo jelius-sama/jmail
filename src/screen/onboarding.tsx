@@ -310,7 +310,7 @@ export function OnboardingScreen({ navigation }: OnboardingScreenProps): ReactEl
                                 if (canGoBack) {
                                     navigation.goBack();
                                 } else {
-                                    navigation.navigate("settings");
+                                    navigation.navigate("settings", { screen: "settingsList" });
                                 }
                             }}
                         >
