@@ -256,6 +256,8 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
             mode: "new",
             draftId: null,
             accountId: selectedAccountId,
+            remoteFolderPath: null,
+            remoteUid: null,
             to: null,
             cc: null,
             subject: null,

@@ -957,6 +957,21 @@ export function applyAccountSyncResults(
                 );
             }
         }
+
+        // Remove any legacy/stale remote-backed drafts whose server UID no longer exists.
+        db.runSync(
+            `DELETE FROM drafts
+             WHERE account_id = ?
+               AND remote_uid IS NOT NULL
+               AND remote_folder_path IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM mail_messages m
+                   WHERE m.account_id = drafts.account_id
+                     AND m.folder_path = drafts.remote_folder_path
+                     AND m.uid = drafts.remote_uid
+               );`,
+            accountId,
+        );
     });
 }
 

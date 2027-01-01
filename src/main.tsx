@@ -285,7 +285,7 @@ function MailNavigator(): ReactElement {
             <MailStack.Screen
                 name="mailList"
                 component={HomeScreen}
-                options={{ headerShown: false }}
+                options={{ headerShown: false, title: "Mail" }}
             />
             <MailStack.Screen
                 name="message"
@@ -335,7 +335,7 @@ function FoldersNavigator(): ReactElement {
             <FoldersStack.Screen
                 name="foldersList"
                 component={FoldersScreen}
-                options={{ headerShown: false }}
+                options={{ headerShown: false, title: "Folders" }}
             />
             <FoldersStack.Screen
                 name="folderMessages"

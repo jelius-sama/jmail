@@ -26,6 +26,7 @@ import {
     filterMessages,
     getAccountDisplayColor,
     listDrafts,
+    loadMessageBody,
     loadMoreMessagesForFilter,
     mailFoldersAtom,
     mailMessagesAtom,
@@ -94,6 +95,10 @@ export function FolderMessagesScreen({
         const q = searchQuery.trim().toLowerCase();
 
         return drafts.filter((draft) => {
+            if (draft.remoteUid !== null) {
+                return false;
+            }
+
             if (accountId !== null && draft.accountId !== accountId) {
                 return false;
             }
@@ -115,6 +120,8 @@ export function FolderMessagesScreen({
             mode: draft.mode,
             draftId: draft.id,
             accountId: draft.accountId,
+            remoteFolderPath: draft.remoteFolderPath,
+            remoteUid: draft.remoteUid,
             to: null,
             cc: null,
             subject: null,
@@ -209,6 +216,7 @@ export function FolderMessagesScreen({
             onCacheUpdated(nextFolders, nextMessages): void {
                 setFolders(nextFolders);
                 setMessages(nextMessages);
+                setDrafts(listDrafts());
             },
         });
     }
@@ -247,9 +255,50 @@ export function FolderMessagesScreen({
     ): void {
         setFolders(nextFolders);
         setMessages(nextMessages);
+        setDrafts(listDrafts());
     }
 
     function handleMessagePress(message: StoredMailMessage): void {
+        if (message.isDraft || message.folderSpecialUse === "drafts") {
+            const matchedAccount = accounts.find((entry) => entry.id === message.accountId);
+
+            if (matchedAccount !== undefined) {
+                void loadMessageBody(matchedAccount, message, false, handleCacheUpdated)
+                    .then(function openSyncedDraft(loadedBody): void {
+                        rootNavigation.navigate("compose", {
+                            mode: "new",
+                            draftId: null,
+                            accountId: message.accountId,
+                            remoteFolderPath: message.folderPath,
+                            remoteUid: message.uid,
+                            to:
+                                loadedBody.toHeader.length > 0
+                                    ? loadedBody.toHeader
+                                    : message.toAddresses,
+                            cc: loadedBody.ccHeader,
+                            subject: message.subject,
+                            body: loadedBody.textBody,
+                            inReplyTo: message.inReplyTo,
+                        });
+                    })
+                    .catch(function fallbackOpenDraft(): void {
+                        rootNavigation.navigate("compose", {
+                            mode: "new",
+                            draftId: null,
+                            accountId: message.accountId,
+                            remoteFolderPath: message.folderPath,
+                            remoteUid: message.uid,
+                            to: message.toAddresses,
+                            cc: null,
+                            subject: message.subject,
+                            body: null,
+                            inReplyTo: message.inReplyTo,
+                        });
+                    });
+                return;
+            }
+        }
+
         navigation.navigate("message", {
             messageId: message.id,
             subject: message.subject,
@@ -369,7 +418,7 @@ export function FolderMessagesScreen({
                     visibleDrafts.length > 0 ? (
                         <View className="gap-2 border-b border-border px-4 pt-3 pb-4">
                             <Text className="text-xs font-semibold tracking-wide text-accent">
-                                Saved drafts ({String(visibleDrafts.length)})
+                                Unsynced drafts ({String(visibleDrafts.length)})
                             </Text>
                             {visibleDrafts.map((draft) => {
                                 const color = accountColorById.get(draft.accountId);

@@ -17,6 +17,7 @@ import { getAppDatabase, logInfo, logWarn } from "@/src/utils";
 
 import { getAccountCredentials } from "./account";
 import type { StoredAccount } from "./account";
+import { removeLocalMessage, upsertFetchedMessages } from "./mail-store";
 import type { StoredMailFolder } from "./mail-store";
 
 export type DraftMode = "new" | "reply" | "forward";
@@ -363,6 +364,7 @@ export async function syncDraftToImapAsync(
     if (previousFolder !== null && previousUid !== null) {
         try {
             await imap.deleteMessage(endpoint, previousFolder, previousUid, null);
+            removeLocalMessage(account.id, previousFolder, previousUid);
         } catch (deleteError: unknown) {
             const details =
                 deleteError instanceof Error ? deleteError.message : String(deleteError);
@@ -374,36 +376,79 @@ export async function syncDraftToImapAsync(
         }
     }
 
-    const nextRemoteFolder = appendResult.uid !== null ? targetFolder : null;
-    setDraftRemoteLocation(draft.id, nextRemoteFolder, appendResult.uidValidity, appendResult.uid);
+    if (appendResult.uid !== null) {
+        // Server Drafts (mail_messages) is the single source of truth for synced drafts.
+        // Insert the header locally so the Drafts list shows it immediately with zero duplicates,
+        // and remove any local-only unsynced draft row.
+        const parsedTo = parseRecipientAddresses(draft.toText);
+        const snippet = draft.body.replace(/\s+/g, " ").trim().slice(0, 140);
+        const sizeBytes = new TextEncoder().encode(rawMessage).byteLength;
 
+        upsertFetchedMessages(account.id, targetFolder, [
+            {
+                uid: appendResult.uid,
+                messageId: null,
+                fromName: account.label,
+                fromAddress: account.email,
+                toAddresses: parsedTo.addresses.join(", "),
+                subject: draft.subject.trim(),
+                snippet,
+                dateMs: draft.updatedAt,
+                sizeBytes,
+                isSeen: true,
+                isFlagged: false,
+                isAnswered: false,
+                isDraft: true,
+                hasAttachmentHint: draft.attachments.length > 0,
+                inReplyTo: draft.inReplyTo,
+            },
+        ]);
+
+        deleteDraft(draft.id);
+
+        logInfo(
+            "drafts",
+            "Synced draft to IMAP and cleared local duplicate",
+            JSON.stringify({
+                draftId: draft.id,
+                folder: targetFolder,
+                uidValidity: appendResult.uidValidity,
+                uid: appendResult.uid,
+            }),
+        );
+
+        return {
+            ...draft,
+            remoteFolderPath: targetFolder,
+            remoteUidValidity: appendResult.uidValidity,
+            remoteUid: appendResult.uid,
+        };
+    }
+
+    // Server did not return APPENDUID; keep local record marked unsynced so user doesn't lose data.
+    setDraftRemoteLocation(draft.id, null, null, null);
     logInfo(
         "drafts",
-        "Synced draft to IMAP",
+        "Appended draft without APPENDUID response",
         JSON.stringify({
             draftId: draft.id,
             folder: targetFolder,
-            uidValidity: appendResult.uidValidity,
-            uid: appendResult.uid,
         }),
     );
 
     return {
         ...draft,
-        remoteFolderPath: nextRemoteFolder,
-        remoteUidValidity: appendResult.uidValidity,
-        remoteUid: appendResult.uid,
+        remoteFolderPath: null,
+        remoteUidValidity: null,
+        remoteUid: null,
     };
 }
 
-export async function deleteRemoteDraftAsync(
+export async function deleteRemoteDraftByUidAsync(
     account: StoredAccount,
-    draft: StoredDraft,
+    folderPath: string,
+    uid: number,
 ): Promise<void> {
-    if (draft.remoteFolderPath === null || draft.remoteUid === null) {
-        return;
-    }
-
     try {
         const credentials = await getAccountCredentials(account);
 
@@ -420,23 +465,27 @@ export async function deleteRemoteDraftAsync(
                 username: account.imapUsername,
                 password: credentials.imapPassword,
             },
-            draft.remoteFolderPath,
-            draft.remoteUid,
+            folderPath,
+            uid,
             null,
         );
-        logInfo(
-            "drafts",
-            "Deleted remote IMAP draft",
-            JSON.stringify({
-                draftId: draft.id,
-                folder: draft.remoteFolderPath,
-                uid: draft.remoteUid,
-            }),
-        );
+        removeLocalMessage(account.id, folderPath, uid);
+        logInfo("drafts", "Deleted remote IMAP draft", JSON.stringify({ folder: folderPath, uid }));
     } catch (error: unknown) {
         const details = error instanceof Error ? error.message : String(error);
-        logWarn("drafts", `Failed deleting remote draft UID ${String(draft.remoteUid)}`, details);
+        logWarn("drafts", `Failed deleting remote draft UID ${String(uid)}`, details);
     }
+}
+
+export async function deleteRemoteDraftAsync(
+    account: StoredAccount,
+    draft: StoredDraft,
+): Promise<void> {
+    if (draft.remoteFolderPath === null || draft.remoteUid === null) {
+        return;
+    }
+
+    await deleteRemoteDraftByUidAsync(account, draft.remoteFolderPath, draft.remoteUid);
 }
 
 export function deleteDraft(draftId: string): void {
