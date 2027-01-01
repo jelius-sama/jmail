@@ -70,13 +70,15 @@ import type {
     FoldersStackParamList,
     MailStackParamList,
     RootStackParamList,
+    SettingsStackParamList,
 } from "@/src/screen/types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
 type MessageScreenProps =
     | NativeStackScreenProps<MailStackParamList, "message">
-    | NativeStackScreenProps<FoldersStackParamList, "message">;
+    | NativeStackScreenProps<FoldersStackParamList, "message">
+    | NativeStackScreenProps<SettingsStackParamList, "message">;
 
 interface TopActionConfig {
     id: "star" | "read" | "move" | "delete";

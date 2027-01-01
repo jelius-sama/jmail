@@ -46,6 +46,10 @@ export type SettingsStackParamList = {
     settingsDefaultsMime: undefined;
     settingsLogs: undefined;
     settingsTheme: undefined;
+    message: {
+        messageId: string;
+        subject: string;
+    };
 };
 
 export type MainTabParamList = {
@@ -71,7 +75,7 @@ export interface ComposeScreenParams {
 
 export type RootStackParamList = {
     onboarding: undefined;
-    main: undefined;
+    main: NavigatorScreenParams<MainTabParamList> | undefined;
     settings: NavigatorScreenParams<SettingsStackParamList>;
     compose: ComposeScreenParams;
 };

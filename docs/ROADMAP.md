@@ -109,8 +109,20 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
   currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`, kept separate
   from `PRAGMA user_version` which `expo-sqlite/kv-store` owns) are in place;
   bump the version when adding new tables or columns.
-- **Notifications:** FOSS-friendly new-mail notifications on Android (no
-  proprietary push requirement).
+- ~~**Notifications:** FOSS-friendly local new-mail notifications via
+  `expo-notifications` (`enableRemoteNotifications: false`, no FCM/APNs),
+  in-memory `IMAP IDLE` background listening, and foreground/background/cold-
+  start tap routing.~~
+- **Android `jmaild` background daemon (Expo Config Plugin):** add a dedicated
+  config plugin (do not edit `android/` by hand) shipping a native Foreground
+  Service (`startForeground()` with a low-priority ongoing notification,
+  `START_STICKY` for OOM restart, and a `BOOT_COMPLETED` receiver) to keep
+  push-free `IMAP IDLE` alive after swiping away or OOM kills. Account for
+  Android 14+/15+ `foregroundServiceType` restrictions (`dataSync` is capped at
+  6h/24h on Android 15+; evaluate `remoteMessaging` and/or battery-optimization
+  exemptions) and verify compilation via Android Gradle builds. (iOS has no
+  persistent daemon entitlement for third-party apps, so background execution
+  remains limited to `BGAppRefreshTask`.)
 - **Android release packaging:** release signing setup and optional multi-ABI
   builds (`armeabi-v7a` alongside `arm64-v8a`) for older FOSS/Android devices.
 - **F-Droid / reproducible build readiness:** audit dependencies and Gradle

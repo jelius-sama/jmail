@@ -7,13 +7,23 @@ import "@/app.css";
 
 import { Ionicons } from "@expo/vector-icons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
-import type { Theme } from "@react-navigation/native";
+import {
+    createNavigationContainerRef,
+    DarkTheme,
+    DefaultTheme,
+    NavigationContainer,
+    StackActions,
+} from "@react-navigation/native";
+import type { NavigationState, Theme } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+    addNotificationResponseReceivedListener,
+    getLastNotificationResponse,
+} from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { HeroUINativeProvider, useThemeColor } from "heroui-native";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 import { AppState, Pressable } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -48,6 +58,9 @@ import type {
 } from "@/src/screen";
 import {
     accountsAtom,
+    clearHandledNotificationResponse,
+    configureNotificationHandler,
+    configureNotificationsAsync,
     getAccountCredentials,
     hasAccountAtom,
     listPgpKeys,
@@ -55,6 +68,7 @@ import {
     mailMessagesAtom,
     mailSyncStatusAtom,
     migrateLegacyPgpKeysAsync,
+    parseNotificationTarget,
     pgpKeysAtom,
     PREFETCH_BATCH_LIMIT,
     PREFETCH_MAX_SIZE_BYTES,
@@ -65,17 +79,48 @@ import {
     themePreferenceAtom,
     unregisterBackgroundSyncAsync,
 } from "@/src/state";
-import type { StoredMailFolder, StoredMailMessage } from "@/src/state";
+import type { NotificationMessageTarget, StoredMailFolder, StoredMailMessage } from "@/src/state";
 
 Uniwind.setTheme("dark");
+configureNotificationHandler();
 
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const MailStack = createNativeStackNavigator<MailStackParamList>();
 const FoldersStack = createNativeStackNavigator<FoldersStackParamList>();
 const SettingsStack = createNativeStackNavigator<SettingsStackParamList>();
 
+type ActiveMainTab = "mail" | "folders" | "settings";
+
 const IDLE_FALLBACK_POLL_MS = 2 * 60 * 1000;
+
+function extractActiveTab(state: NavigationState | undefined): ActiveMainTab | null {
+    if (state === undefined || state.index < 0 || state.index >= state.routes.length) {
+        return null;
+    }
+
+    const rootRoute = state.routes[state.index];
+
+    if (rootRoute.name !== "main" || rootRoute.state === undefined) {
+        return null;
+    }
+
+    const tabState = rootRoute.state;
+    const tabIndex = tabState.index !== undefined ? tabState.index : 0;
+
+    if (tabIndex < 0 || tabIndex >= tabState.routes.length) {
+        return null;
+    }
+
+    const tabRoute = tabState.routes[tabIndex];
+
+    if (tabRoute.name === "mail" || tabRoute.name === "folders" || tabRoute.name === "settings") {
+        return tabRoute.name;
+    }
+
+    return null;
+}
 
 function PgpKeyMigrationController(): null {
     const setAccounts = useSetAtom(accountsAtom);
@@ -117,6 +162,7 @@ function MailSyncController(): null {
         }
 
         void registerBackgroundSyncAsync();
+        void configureNotificationsAsync();
 
         let disposed = false;
         let isForeground = AppState.currentState === "active";
@@ -187,7 +233,7 @@ function MailSyncController(): null {
             }
 
             fallbackPollTimerRef.current = setInterval(() => {
-                if (!disposed && isForeground) {
+                if (!disposed) {
                     runSyncAndPrefetch();
                 }
             }, IDLE_FALLBACK_POLL_MS);
@@ -196,7 +242,7 @@ function MailSyncController(): null {
         function startIdleWatchers(): void {
             stopIdleWatchers();
 
-            if (disposed || !isForeground) {
+            if (disposed) {
                 return;
             }
 
@@ -207,7 +253,7 @@ function MailSyncController(): null {
                 }
 
                 void getAccountCredentials(account).then(function onCreds(credentials): void {
-                    if (disposed || !isForeground || credentials === null) {
+                    if (disposed || credentials === null) {
                         return;
                     }
 
@@ -222,7 +268,7 @@ function MailSyncController(): null {
                         "INBOX",
                         {
                             onMailboxChanged(): void {
-                                if (!disposed && isForeground) {
+                                if (!disposed) {
                                     runSyncAndPrefetch();
                                 }
                             },
@@ -243,14 +289,18 @@ function MailSyncController(): null {
         const subscription = AppState.addEventListener("change", (nextState) => {
             if (nextState === "active") {
                 isForeground = true;
-                startIdleWatchers();
+
+                if (idleHandlesRef.current.length === 0) {
+                    startIdleWatchers();
+                }
 
                 if (shouldRunAutoSync(Date.now())) {
                     runSyncAndPrefetch();
                 }
             } else {
+                // Keep IMAP IDLE watchers and polling alive while the app stays in memory
+                // so local notifications can fire immediately in the background.
                 isForeground = false;
-                stopIdleWatchers();
             }
         });
 
@@ -465,6 +515,14 @@ function SettingsNavigator(): ReactElement {
                     headerBackButtonDisplayMode: "minimal",
                 }}
             />
+            <SettingsStack.Screen
+                name="message"
+                component={MessageScreen}
+                options={{
+                    title: "",
+                    headerBackButtonDisplayMode: "minimal",
+                }}
+            />
         </SettingsStack.Navigator>
     );
 }
@@ -547,6 +605,9 @@ function AppNavigator(): ReactElement {
     const preference = useAtomValue(themePreferenceAtom);
     const { theme } = useUniwind();
     const isDark = theme === "dark";
+    const activeTabRef = useRef<ActiveMainTab>("mail");
+    const pendingColdStartRef = useRef<NotificationMessageTarget | null>(null);
+    const handledColdStartRef = useRef<boolean>(false);
 
     const [background, surface, foreground, border, accent, danger] = useThemeColor([
         "background",
@@ -556,6 +617,120 @@ function AppNavigator(): ReactElement {
         "accent",
         "danger",
     ]);
+
+    const navigateToMessage = useCallback(
+        (target: NotificationMessageTarget, coldStart: boolean): void => {
+            if (!navigationRef.isReady() || !hasAccount) {
+                return;
+            }
+
+            if (coldStart) {
+                // Cold launch from notification: open inside the Mail tab with mailList underneath.
+                navigationRef.navigate("main", {
+                    screen: "mail",
+                    params: {
+                        screen: "message",
+                        params: target,
+                        initial: false,
+                    },
+                });
+                return;
+            }
+
+            const currentRoute = navigationRef.getCurrentRoute();
+            const isModalOrNonTab =
+                currentRoute !== undefined &&
+                (currentRoute.name === "compose" || currentRoute.name === "onboarding");
+
+            if (isModalOrNonTab) {
+                const activeTab = activeTabRef.current;
+
+                if (activeTab === "folders") {
+                    navigationRef.navigate("main", {
+                        screen: "folders",
+                        params: {
+                            screen: "message",
+                            params: target,
+                            initial: false,
+                        },
+                    });
+                } else if (activeTab === "settings") {
+                    navigationRef.navigate("main", {
+                        screen: "settings",
+                        params: {
+                            screen: "message",
+                            params: target,
+                            initial: false,
+                        },
+                    });
+                } else {
+                    navigationRef.navigate("main", {
+                        screen: "mail",
+                        params: {
+                            screen: "message",
+                            params: target,
+                            initial: false,
+                        },
+                    });
+                }
+
+                return;
+            }
+
+            // Warm tap (foreground or in-memory background): push onto the currently active tab
+            // with native slide animation so Back returns to whatever screen was open before.
+            navigationRef.dispatch(StackActions.push("message", target));
+        },
+        [hasAccount],
+    );
+
+    useEffect(() => {
+        if (handledColdStartRef.current) {
+            return;
+        }
+
+        handledColdStartRef.current = true;
+
+        const response = getLastNotificationResponse();
+
+        if (response === null) {
+            return;
+        }
+
+        const target = parseNotificationTarget(response);
+
+        if (target === null) {
+            return;
+        }
+
+        if (navigationRef.isReady() && hasAccount) {
+            navigateToMessage(target, true);
+            clearHandledNotificationResponse();
+        } else {
+            pendingColdStartRef.current = target;
+        }
+    }, [hasAccount, navigateToMessage]);
+
+    useEffect(() => {
+        const sub = addNotificationResponseReceivedListener(function onTap(response): void {
+            const target = parseNotificationTarget(response);
+
+            if (target === null) {
+                return;
+            }
+
+            if (navigationRef.isReady() && hasAccount) {
+                navigateToMessage(target, false);
+                clearHandledNotificationResponse();
+            } else {
+                pendingColdStartRef.current = target;
+            }
+        });
+
+        return function cleanup(): void {
+            sub.remove();
+        };
+    }, [hasAccount, navigateToMessage]);
 
     useEffect(() => {
         Uniwind.setTheme(preference);
@@ -586,7 +761,27 @@ function AppNavigator(): ReactElement {
     }, [accent, background, border, danger, foreground, isDark, surface]);
 
     return (
-        <NavigationContainer key={hasAccount ? "signed-in" : "signed-out"} theme={navigationTheme}>
+        <NavigationContainer
+            ref={navigationRef}
+            key={hasAccount ? "signed-in" : "signed-out"}
+            theme={navigationTheme}
+            onReady={() => {
+                const pending = pendingColdStartRef.current;
+
+                if (pending !== null && hasAccount) {
+                    pendingColdStartRef.current = null;
+                    navigateToMessage(pending, true);
+                    clearHandledNotificationResponse();
+                }
+            }}
+            onStateChange={(state) => {
+                const nextTab = extractActiveTab(state);
+
+                if (nextTab !== null) {
+                    activeTabRef.current = nextTab;
+                }
+            }}
+        >
             <PgpKeyMigrationController />
             {hasAccount ? <MailSyncController /> : null}
             <Stack.Navigator
