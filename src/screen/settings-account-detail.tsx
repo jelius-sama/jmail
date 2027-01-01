@@ -125,6 +125,7 @@ export function SettingsAccountDetailScreen({
     >(null);
     const [errorText, setErrorText] = useState<string | null>(null);
     const [isSaving, setIsSaving] = useState<boolean>(false);
+    const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
 
     if (account === undefined) {
         return (
@@ -226,36 +227,61 @@ export function SettingsAccountDetailScreen({
         }
     }
 
-    function handleDeletePress(): void {
+    async function performAccountLogout(): Promise<void> {
+        setIsLoggingOut(true);
+
+        try {
+            await deleteAccount(activeAccount.id);
+            const remaining = listAccounts();
+            setAccounts(remaining);
+            setFolders(listMailFolders());
+            setMessages(listMailMessages());
+
+            if (selectedAccountId === activeAccount.id) {
+                setSelectedAccountId(null);
+            }
+
+            toast.show({
+                variant: "default",
+                label: "Logged out",
+                description: `Removed ${activeAccount.email}, its cached mail, and stored credentials.`,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+
+            if (remaining.length > 0) {
+                navigation.goBack();
+            }
+        } catch (error: unknown) {
+            const details = error instanceof Error ? error.message : String(error);
+            logError("accounts", "Failed logging out account", details);
+            toast.show({
+                variant: "danger",
+                label: "Could not log out",
+                description: details,
+                actionLabel: "Close",
+                onActionPress: ({ hide }) => {
+                    hide();
+                },
+            });
+        } finally {
+            setIsLoggingOut(false);
+        }
+    }
+
+    function handleLogoutPress(): void {
         Alert.alert(
-            `Delete ${activeAccount.label}?`,
-            "Removes this account, its cached mail, and stored credentials from this device.",
+            `Log out of ${activeAccount.label}?`,
+            "Removes only this account, its cached mail, and stored credentials from this device.",
             [
                 { text: "Cancel", style: "cancel" },
                 {
-                    text: "Delete",
+                    text: "Log out",
                     style: "destructive",
                     onPress(): void {
-                        void deleteAccount(activeAccount.id).then(function afterDelete(): void {
-                            setAccounts(listAccounts());
-                            setFolders(listMailFolders());
-                            setMessages(listMailMessages());
-
-                            if (selectedAccountId === activeAccount.id) {
-                                setSelectedAccountId(null);
-                            }
-
-                            toast.show({
-                                variant: "default",
-                                label: "Account deleted",
-                                description: `Removed ${activeAccount.email}.`,
-                                actionLabel: "Close",
-                                onActionPress: ({ hide }) => {
-                                    hide();
-                                },
-                            });
-                            navigation.goBack();
-                        });
+                        void performAccountLogout();
                     },
                 },
             ],
@@ -447,8 +473,13 @@ export function SettingsAccountDetailScreen({
                     >
                         {isSaving ? "Saving..." : "Save changes"}
                     </Button>
-                    <Button variant="danger-soft" className="w-full" onPress={handleDeletePress}>
-                        Delete account
+                    <Button
+                        variant="danger-soft"
+                        className="w-full"
+                        isDisabled={isLoggingOut || isSaving}
+                        onPress={handleLogoutPress}
+                    >
+                        {isLoggingOut ? "Logging out..." : "Log out"}
                     </Button>
                 </View>
             </ScrollView>
