@@ -8,9 +8,7 @@ const { getDefaultConfig } = require("expo/metro-config");
 const { withUniwindConfig } = require("uniwind/metro");
 
 const config = getDefaultConfig(__dirname);
-// Use unminified browser bundle while debugging Hermes runtime errors so stack
-// frames keep readable function names instead of single-letter minified symbols.
-const openpgpBrowserEntry = path.resolve(__dirname, "node_modules/openpgp/dist/openpgp.mjs");
+const openpgpBrowserEntry = path.resolve(__dirname, "node_modules/openpgp/dist/openpgp.min.mjs");
 
 // openpgp's package.json exports "import" -> dist/node/openpgp.mjs (which imports
 // Node's "module" and "node:crypto") instead of the pure-JS browser build. Metro's
