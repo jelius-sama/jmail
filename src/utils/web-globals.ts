@@ -5,6 +5,11 @@
 
 import { getRandomValues } from "expo-crypto";
 import { install as installQuickCrypto } from "react-native-quick-crypto";
+import {
+    ReadableStream as PolyfillReadableStream,
+    TransformStream as PolyfillTransformStream,
+    WritableStream as PolyfillWritableStream,
+} from "web-streams-polyfill";
 
 interface MinimalTextDecoderOptions {
     ignoreBOM: boolean | undefined;
@@ -354,6 +359,21 @@ export function installWebGlobals(): void {
     }
 
     installArrayBufferBlobPatch(scope);
+
+    // Hermes lacks WHATWG Web Streams; openpgp v6 requires ReadableStream /
+    // WritableStream / TransformStream to decompress ZIP/ZLIB-compressed GPG
+    // messages (which GnuPG and aerc emit by default).
+    if (typeof scope["ReadableStream"] !== "function") {
+        scope["ReadableStream"] = PolyfillReadableStream;
+    }
+
+    if (typeof scope["WritableStream"] !== "function") {
+        scope["WritableStream"] = PolyfillWritableStream;
+    }
+
+    if (typeof scope["TransformStream"] !== "function") {
+        scope["TransformStream"] = PolyfillTransformStream;
+    }
 
     // Install react-native-quick-crypto (Nitro/OpenSSL JSI) so openpgp v6 has
     // native WebCrypto (crypto.subtle) and CSPRNG support on Hermes.
