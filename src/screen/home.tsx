@@ -252,14 +252,14 @@ export function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     }
 
     function handleComposePress(): void {
-        toast.show({
-            variant: "default",
-            label: "Compose",
-            description: "Message composer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+        navigation.navigate("compose", {
+            mode: "new",
+            accountId: selectedAccountId,
+            to: null,
+            cc: null,
+            subject: null,
+            body: null,
+            inReplyTo: null,
         });
     }
 

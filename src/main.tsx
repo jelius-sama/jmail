@@ -23,6 +23,7 @@ import { Uniwind, useUniwind } from "uniwind";
 import { startImapIdleWatcher } from "@/src/mail";
 import type { ImapIdleHandle } from "@/src/mail";
 import {
+    ComposeScreen,
     FolderMessagesScreen,
     FoldersScreen,
     HomeScreen,
@@ -592,6 +593,14 @@ function AppNavigator(): ReactElement {
                     <>
                         <Stack.Screen name="main" component={MainTabs} />
                         <Stack.Screen name="onboarding" component={OnboardingScreen} />
+                        <Stack.Screen
+                            name="compose"
+                            component={ComposeScreen}
+                            options={{
+                                presentation: "modal",
+                                headerShown: false,
+                            }}
+                        />
                     </>
                 )}
             </Stack.Navigator>

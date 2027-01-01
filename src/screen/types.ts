@@ -49,8 +49,21 @@ export type MainTabParamList = {
     settings: NavigatorScreenParams<SettingsStackParamList>;
 };
 
+export type ComposeMode = "new" | "reply" | "forward";
+
+export interface ComposeScreenParams {
+    mode: ComposeMode;
+    accountId: string | null;
+    to: string | null;
+    cc: string | null;
+    subject: string | null;
+    body: string | null;
+    inReplyTo: string | null;
+}
+
 export type RootStackParamList = {
     onboarding: undefined;
     main: undefined;
     settings: NavigatorScreenParams<SettingsStackParamList>;
+    compose: ComposeScreenParams;
 };

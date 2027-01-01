@@ -52,6 +52,17 @@ export interface PgpDecryptResult {
     errorMessage: string | null;
 }
 
+export interface PgpOutgoingResult {
+    status: "ok" | "needs-passphrase" | "error";
+    armoredOutput: string | null;
+    errorMessage: string | null;
+}
+
+export interface RecipientPublicKeyInput {
+    armored: string | null;
+    binary: Uint8Array | null;
+}
+
 const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const WEBCRYPTO_MISSING_MESSAGE =
     "OpenPGP requires WebCrypto (crypto.subtle) via react-native-quick-crypto, which is not available in this runtime.";
@@ -651,5 +662,174 @@ export async function decryptPgpEncryptedMessage(
             verification: null,
             errorMessage: message,
         };
+    }
+}
+
+async function unlockPrivateKey(
+    openpgp: OpenPgpApi,
+    privateKeyArmored: string,
+    passphrase: string | null,
+): Promise<{
+    key: OpenPgpModule.PrivateKey | null;
+    status: "ok" | "needs-passphrase" | "error";
+    errorMessage: string | null;
+}> {
+    let privateKey = await openpgp.readPrivateKey({ armoredKey: privateKeyArmored });
+
+    if (!privateKey.isDecrypted()) {
+        if (passphrase === null || passphrase.length === 0) {
+            return { key: null, status: "needs-passphrase", errorMessage: null };
+        }
+
+        try {
+            privateKey = await openpgp.decryptKey({ privateKey, passphrase });
+        } catch {
+            return {
+                key: null,
+                status: "needs-passphrase",
+                errorMessage: "Incorrect OpenPGP key passphrase. Please try again.",
+            };
+        }
+    }
+
+    return { key: privateKey, status: "ok", errorMessage: null };
+}
+
+export async function signPgpMimeContent(
+    canonicalMimeEntity: string,
+    privateKeyArmored: string,
+    passphrase: string | null,
+): Promise<PgpOutgoingResult> {
+    ensureWebCryptoRandom();
+
+    if (!hasWebCryptoSubtle()) {
+        return {
+            status: "error",
+            armoredOutput: null,
+            errorMessage: WEBCRYPTO_MISSING_MESSAGE,
+        };
+    }
+
+    try {
+        const openpgp = await loadOpenPgp();
+        const unlocked = await unlockPrivateKey(openpgp, privateKeyArmored, passphrase);
+
+        if (unlocked.key === null) {
+            return {
+                status: unlocked.status,
+                armoredOutput: null,
+                errorMessage: unlocked.errorMessage,
+            };
+        }
+
+        const canonical = canonicalizeCrlf(canonicalMimeEntity);
+        const message = await openpgp.createMessage({ text: canonical });
+        const signDetached = openpgp.sign as unknown as (options: {
+            message: OpenPgpModule.Message<string>;
+            signingKeys: OpenPgpModule.PrivateKey;
+            detached: true;
+            format: "armored";
+        }) => Promise<string>;
+        const signature = await signDetached({
+            message,
+            signingKeys: unlocked.key,
+            detached: true,
+            format: "armored",
+        });
+
+        return {
+            status: "ok",
+            armoredOutput: signature,
+            errorMessage: null,
+        };
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        logError("pgp", `OpenPGP signing failed: ${message}`, null);
+        return { status: "error", armoredOutput: null, errorMessage: message };
+    }
+}
+
+export async function encryptPgpMimeContent(
+    canonicalMimeEntity: string,
+    recipientKeys: ReadonlyArray<RecipientPublicKeyInput>,
+    signingPrivateKeyArmored: string | null,
+    signingPassphrase: string | null,
+): Promise<PgpOutgoingResult> {
+    ensureWebCryptoRandom();
+
+    if (!hasWebCryptoSubtle()) {
+        return {
+            status: "error",
+            armoredOutput: null,
+            errorMessage: WEBCRYPTO_MISSING_MESSAGE,
+        };
+    }
+
+    try {
+        const openpgp = await loadOpenPgp();
+        const encryptionKeys: Array<OpenPgpModule.PublicKey> = [];
+
+        for (const entry of recipientKeys) {
+            if (entry.armored !== null) {
+                const key = await openpgp.readKey({ armoredKey: entry.armored });
+                encryptionKeys.push(key.toPublic());
+            } else if (entry.binary !== null) {
+                const key = await openpgp.readKey({ binaryKey: entry.binary });
+                encryptionKeys.push(key.toPublic());
+            }
+        }
+
+        if (encryptionKeys.length === 0) {
+            return {
+                status: "error",
+                armoredOutput: null,
+                errorMessage: "No valid recipient public keys found for encryption.",
+            };
+        }
+
+        let signingKey: OpenPgpModule.PrivateKey | null = null;
+
+        if (signingPrivateKeyArmored !== null) {
+            const unlocked = await unlockPrivateKey(
+                openpgp,
+                signingPrivateKeyArmored,
+                signingPassphrase,
+            );
+
+            if (unlocked.key === null) {
+                return {
+                    status: unlocked.status,
+                    armoredOutput: null,
+                    errorMessage: unlocked.errorMessage,
+                };
+            }
+
+            signingKey = unlocked.key;
+        }
+
+        const canonical = canonicalizeCrlf(canonicalMimeEntity);
+        const message = await openpgp.createMessage({ text: canonical });
+        const encryptMessage = openpgp.encrypt as unknown as (options: {
+            message: OpenPgpModule.Message<string>;
+            encryptionKeys: Array<OpenPgpModule.PublicKey>;
+            signingKeys: OpenPgpModule.PrivateKey | undefined;
+            format: "armored";
+        }) => Promise<string>;
+        const encrypted = await encryptMessage({
+            message,
+            encryptionKeys,
+            signingKeys: signingKey !== null ? signingKey : undefined,
+            format: "armored",
+        });
+
+        return {
+            status: "ok",
+            armoredOutput: encrypted,
+            errorMessage: null,
+        };
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        logError("pgp", `OpenPGP encryption failed: ${message}`, null);
+        return { status: "error", armoredOutput: null, errorMessage: message };
     }
 }

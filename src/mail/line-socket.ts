@@ -34,6 +34,7 @@ type PendingReader = PendingLineReader | PendingBytesReader;
 
 export interface LineSocket {
     sendLine: (line: string) => void;
+    sendRaw: (data: string) => void;
     readLine: (step: string) => Promise<string>;
     readLineWithTimeout: (step: string, overrideTimeoutMs: number) => Promise<string>;
     readUtf8Bytes: (byteCount: number, step: string) => Promise<string>;
@@ -232,6 +233,14 @@ function createLineSocketWrapper(initialSocket: RawSocket, timeoutMs: number): L
             }
 
             activeSocket.write(`${line}\r\n`, "utf8");
+        },
+
+        sendRaw(data: string): void {
+            if (closedError !== null) {
+                throw closedError;
+            }
+
+            activeSocket.write(data, "utf8");
         },
 
         readLine(step: string): Promise<string> {

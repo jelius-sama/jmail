@@ -4,7 +4,11 @@
  */
 
 import { Ionicons } from "@expo/vector-icons";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useNavigation } from "@react-navigation/native";
+import type {
+    NativeStackNavigationProp,
+    NativeStackScreenProps,
+} from "@react-navigation/native-stack";
 import {
     Button,
     Card,
@@ -28,6 +32,7 @@ import {
     detectPgpEncryptedInMessage,
     findThreadMessagesForId,
     isPgpControlAttachment,
+    stripHtmlToPlainText,
 } from "@/src/mail";
 import type { ParsedEmailContent, PgpDecryptStatus, PgpVerificationResult } from "@/src/mail";
 import {
@@ -61,7 +66,7 @@ import {
     PgpStatusBanner,
 } from "@/src/views";
 
-import type { FoldersStackParamList, MailStackParamList } from "./types";
+import type { FoldersStackParamList, MailStackParamList, RootStackParamList } from "./types";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -138,6 +143,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
     const { messageId } = route.params;
     const insets = useSafeAreaInsets();
     const { toast } = useToast();
+    const rootNavigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     const scrollRef = useRef<ScrollViewInstance>(null);
     const cardOffsetsRef = useRef<Map<string, number>>(new Map());
     const inFlightBodyIdsRef = useRef<Set<string>>(new Set());
@@ -1002,15 +1008,102 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
         });
     }
 
-    function handleComposeStub(action: "Reply" | "Forward"): void {
-        toast.show({
-            variant: "default",
-            label: action,
-            description: "Message composer is coming in the next update.",
-            actionLabel: "Close",
-            onActionPress: ({ hide }) => {
-                hide();
-            },
+    function prefixSubject(rawSubject: string, prefix: "Re:" | "Fwd:"): string {
+        const trimmed = rawSubject.trim();
+        const lower = trimmed.toLowerCase();
+
+        if (lower.startsWith(prefix.toLowerCase())) {
+            return trimmed;
+        }
+
+        return `${prefix} ${trimmed}`;
+    }
+
+    function extractQuoteText(target: StoredMailMessage): string {
+        const decrypted = decryptedBodyById.get(target.id);
+        const stored = bodyById.get(target.id);
+
+        if (decrypted !== undefined) {
+            if (decrypted.textBody !== null && decrypted.textBody.trim().length > 0) {
+                return decrypted.textBody.trim();
+            }
+
+            if (decrypted.htmlBody !== null && decrypted.htmlBody.trim().length > 0) {
+                return stripHtmlToPlainText(decrypted.htmlBody).trim();
+            }
+        }
+
+        if (stored !== undefined) {
+            if (stored.textBody !== null && stored.textBody.trim().length > 0) {
+                return stored.textBody.trim();
+            }
+
+            if (stored.htmlBody !== null && stored.htmlBody.trim().length > 0) {
+                return stripHtmlToPlainText(stored.htmlBody).trim();
+            }
+        }
+
+        return "";
+    }
+
+    function handleComposeOpen(action: "Reply" | "Forward"): void {
+        if (activeMessage === null) {
+            return;
+        }
+
+        const storedBody = bodyById.get(activeMessage.id);
+        const rawQuote = extractQuoteText(activeMessage);
+        const senderDisplay =
+            activeMessage.fromName !== null && activeMessage.fromName.trim().length > 0
+                ? `${activeMessage.fromName} <${activeMessage.fromAddress}>`
+                : activeMessage.fromAddress;
+        const dateDisplay = new Date(activeMessage.dateMs).toLocaleString();
+
+        if (action === "Reply") {
+            const replyTarget =
+                storedBody !== undefined &&
+                storedBody.replyToHeader !== null &&
+                storedBody.replyToHeader.trim().length > 0
+                    ? storedBody.replyToHeader.trim()
+                    : activeMessage.fromAddress;
+            const quotedLines = rawQuote
+                .split(/\r?\n/)
+                .map((line) => `> ${line}`)
+                .join("\n");
+            const replyBody =
+                quotedLines.length > 0
+                    ? `On ${dateDisplay}, ${senderDisplay} wrote:\n${quotedLines}`
+                    : `On ${dateDisplay}, ${senderDisplay} wrote:`;
+
+            rootNavigation.navigate("compose", {
+                mode: "reply",
+                accountId: activeMessage.accountId,
+                to: replyTarget,
+                cc: null,
+                subject: prefixSubject(activeMessage.subject, "Re:"),
+                body: replyBody,
+                inReplyTo: activeMessage.messageId,
+            });
+            return;
+        }
+
+        const forwardHeader = [
+            "---------- Forwarded message ---------",
+            `From: ${senderDisplay}`,
+            `Date: ${dateDisplay}`,
+            `Subject: ${activeMessage.subject}`,
+            `To: ${activeMessage.toAddresses}`,
+        ].join("\n");
+        const forwardBody = rawQuote.length > 0 ? `${forwardHeader}\n\n${rawQuote}` : forwardHeader;
+
+        rootNavigation.navigate("compose", {
+            mode: "forward",
+            accountId: activeMessage.accountId,
+            to: null,
+            cc: null,
+            subject: prefixSubject(activeMessage.subject, "Fwd:"),
+            body: forwardBody,
+            inReplyTo: null,
         });
     }
 
@@ -1722,7 +1815,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                 <Button
                     className="flex-1"
                     onPress={() => {
-                        handleComposeStub("Reply");
+                        handleComposeOpen("Reply");
                     }}
                 >
                     <Ionicons name="arrow-undo-outline" size={18} color={accentForeground} />
@@ -1732,7 +1825,7 @@ export function MessageScreen({ navigation, route }: MessageScreenProps): ReactE
                     variant="secondary"
                     className="flex-1"
                     onPress={() => {
-                        handleComposeStub("Forward");
+                        handleComposeOpen("Forward");
                     }}
                 >
                     <Ionicons name="arrow-redo-outline" size={18} color={foreground} />

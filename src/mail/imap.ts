@@ -1251,5 +1251,37 @@ export function createTcpImapTransport(): ImapTransport {
                 }
             });
         },
+
+        appendMessage(
+            endpoint: MailServerEndpoint,
+            folderPath: string,
+            flags: ReadonlyArray<string>,
+            rawMessage: string,
+        ): Promise<void> {
+            return runPooled(endpoint, null, async function runAppend(session) {
+                const crlf = rawMessage
+                    .replace(/\r\n/g, "\n")
+                    .replace(/\r/g, "\n")
+                    .replace(/\n/g, "\r\n");
+                const normalized = crlf.endsWith("\r\n") ? crlf : `${crlf}\r\n`;
+                const byteLength = new TextEncoder().encode(normalized).byteLength;
+                const flagClause = flags.length > 0 ? ` (${flags.join(" ")})` : "";
+                const tag = session.nextTag();
+
+                session.socket.sendLine(
+                    `${tag} APPEND ${quoteImapString(folderPath)}${flagClause} {${String(byteLength)}}`,
+                );
+
+                const continuation = await session.socket.readLine("APPEND continuation");
+
+                if (!continuation.startsWith("+")) {
+                    throw new Error(`IMAP APPEND failed before literal: ${continuation}`);
+                }
+
+                session.socket.sendRaw(`${normalized}\r\n`);
+                const response = await readTaggedResponse(session.socket, tag, "APPEND");
+                assertImapOk(response.status, "APPEND");
+            });
+        },
     };
 }
