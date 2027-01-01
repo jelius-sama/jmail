@@ -56,7 +56,7 @@ import type { OutgoingAttachment, RecipientPublicKeyInput } from "@/src/mail";
 import {
     accountsAtom,
     deleteDraft,
-    deleteRemoteDraftAsync,
+    deleteRemoteDraftByUidAsync,
     draftsAtom,
     getAccountCredentials,
     getAccountDisplayColor,
@@ -68,7 +68,10 @@ import {
     getPgpKeyByIdOrKeyId,
     getStoredKeyPassphrase,
     listDrafts,
+    listMailFolders,
+    listMailMessages,
     mailFoldersAtom,
+    mailMessagesAtom,
     mailSettingsAtom,
     pgpKeysAtom,
     saveAccountPgpPassphrase,
@@ -116,12 +119,20 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
     const mailSettings = useAtomValue(mailSettingsAtom);
     const pgpKeys = useAtomValue(pgpKeysAtom);
     const setDrafts = useSetAtom(draftsAtom);
+    const setFolders = useSetAtom(mailFoldersAtom);
+    const setMessages = useSetAtom(mailMessagesAtom);
 
     const [existingDraft] = useState<StoredDraft | null>(() =>
         route.params.draftId !== null ? getDraftById(route.params.draftId) : null,
     );
     const [activeDraftId, setActiveDraftId] = useState<string | null>(
         existingDraft !== null ? existingDraft.id : null,
+    );
+    const [activeRemoteFolder, setActiveRemoteFolder] = useState<string | null>(
+        existingDraft !== null ? existingDraft.remoteFolderPath : route.params.remoteFolderPath,
+    );
+    const [activeRemoteUid, setActiveRemoteUid] = useState<number | null>(
+        existingDraft !== null ? existingDraft.remoteUid : route.params.remoteUid,
     );
 
     const [accent, accentForeground, foreground, muted] = useThemeColor([
@@ -276,17 +287,28 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
             signingOverride,
             attachments,
         });
+        const draftForSync: StoredDraft = {
+            ...saved,
+            remoteFolderPath: activeRemoteFolder,
+            remoteUid: activeRemoteUid,
+        };
         setActiveDraftId(saved.id);
         setDrafts(listDrafts());
 
         let syncWarning: string | null = null;
 
         try {
-            const synced = await syncDraftToImapAsync(resolvedAccount, saved, folders);
+            const synced = await syncDraftToImapAsync(resolvedAccount, draftForSync, folders);
             setDrafts(listDrafts());
+            setFolders(listMailFolders());
+            setMessages(listMailMessages());
 
-            if (synced.remoteUid === null) {
-                syncWarning = "Saved locally and on server (server did not return APPENDUID).";
+            if (synced.remoteUid !== null && synced.remoteFolderPath !== null) {
+                setActiveDraftId(null);
+                setActiveRemoteFolder(synced.remoteFolderPath);
+                setActiveRemoteUid(synced.remoteUid);
+            } else {
+                syncWarning = "Saved locally (server did not return APPENDUID).";
             }
         } catch (syncError: unknown) {
             const details = syncError instanceof Error ? syncError.message : String(syncError);
@@ -328,13 +350,23 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
                     style: "destructive",
                     onPress(): void {
                         if (activeDraftId !== null) {
-                            const draftToDelete = getDraftById(activeDraftId);
                             deleteDraft(activeDraftId);
                             setDrafts(listDrafts());
+                        }
 
-                            if (draftToDelete !== null && resolvedAccount !== null) {
-                                void deleteRemoteDraftAsync(resolvedAccount, draftToDelete);
-                            }
+                        if (
+                            activeRemoteFolder !== null &&
+                            activeRemoteUid !== null &&
+                            resolvedAccount !== null
+                        ) {
+                            void deleteRemoteDraftByUidAsync(
+                                resolvedAccount,
+                                activeRemoteFolder,
+                                activeRemoteUid,
+                            ).then(function afterRemoteDelete(): void {
+                                setFolders(listMailFolders());
+                                setMessages(listMailMessages());
+                            });
                         }
 
                         navigation.goBack();
@@ -691,13 +723,19 @@ export function ComposeScreen({ navigation, route }: ComposeScreenProps): ReactE
             );
 
             if (activeDraftId !== null) {
-                const draftToDelete = getDraftById(activeDraftId);
                 deleteDraft(activeDraftId);
                 setDrafts(listDrafts());
+            }
 
-                if (draftToDelete !== null) {
-                    void deleteRemoteDraftAsync(resolvedAccount, draftToDelete);
-                }
+            if (activeRemoteFolder !== null && activeRemoteUid !== null) {
+                void deleteRemoteDraftByUidAsync(
+                    resolvedAccount,
+                    activeRemoteFolder,
+                    activeRemoteUid,
+                ).then(function afterRemoteDelete(): void {
+                    setFolders(listMailFolders());
+                    setMessages(listMailMessages());
+                });
             }
 
             setIsPassphraseOpen(false);

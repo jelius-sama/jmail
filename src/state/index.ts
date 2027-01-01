@@ -37,6 +37,7 @@ export {
     deleteDraft,
     deleteDraftsForAccount,
     deleteRemoteDraftAsync,
+    deleteRemoteDraftByUidAsync,
     draftsAtom,
     getDraftById,
     listDrafts,

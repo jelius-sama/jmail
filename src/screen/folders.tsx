@@ -109,9 +109,10 @@ export function FoldersScreen({ navigation }: FoldersScreenProps): ReactElement 
         counts.set("starred", starredCount);
         const existingDrafts = counts.get("drafts");
         const draftBase = existingDrafts !== undefined ? existingDrafts : 0;
-        counts.set("drafts", draftBase + drafts.length);
+        const unsyncedLocalDrafts = drafts.filter((draft) => draft.remoteUid === null).length;
+        counts.set("drafts", draftBase + unsyncedLocalDrafts);
         return counts;
-    }, [drafts.length, folders, messages]);
+    }, [drafts, folders, messages]);
 
     const foldersByAccount = useMemo<Map<string, Array<StoredMailFolder>>>(() => {
         const map = new Map<string, Array<StoredMailFolder>>();

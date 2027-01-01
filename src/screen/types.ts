@@ -60,6 +60,8 @@ export interface ComposeScreenParams {
     mode: ComposeMode;
     draftId: string | null;
     accountId: string | null;
+    remoteFolderPath: string | null;
+    remoteUid: number | null;
     to: string | null;
     cc: string | null;
     subject: string | null;
