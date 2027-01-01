@@ -107,10 +107,10 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
 
 - ~~**SQLite migrations:** centralized versioned migrations (`schema_meta` table,
   currently at `SCHEMA_VERSION = 5` in `src/utils/database.ts`).~~
-- ~~**Notifications:** FOSS-friendly local new-mail notifications via
-  `expo-notifications` (`enableRemoteNotifications: false`, no FCM/APNs),
-  in-memory `IMAP IDLE` background listening, and foreground/background/cold-
-  start tap routing.~~
+- ~~**Notifications:** FOSS-friendly local new-mail notifications via the
+  unified in-repo `modules/jmail-notifications` Expo module (Android + iOS,
+  zero Firebase/FCM/APNs), in-memory `IMAP IDLE` background listening, and
+  foreground/background/cold-start tap routing.~~
 - **Android `jmaild` background daemon (Expo Config Plugin):** add a dedicated
   config plugin (do not edit `android/` by hand) shipping a native Foreground
   Service (`startForeground()` with a low-priority ongoing notification,
@@ -121,10 +121,15 @@ decryption, and Keychain/Keystore passphrase persistence. Remaining follow-ups:
   exemptions) and verify compilation via Android Gradle builds. (iOS has no
   persistent daemon entitlement for third-party apps, so background execution
   remains limited to `BGAppRefreshTask`.)
-- **Android release packaging:** release signing setup and optional multi-ABI
-  builds (`armeabi-v7a` alongside `arm64-v8a`) for older FOSS/Android devices.
-- **F-Droid / reproducible build readiness:** audit dependencies and Gradle
-  configuration once core features stabilize.
+- ~~**Android release packaging:** release signing config plugin,
+  `versionCode`, `dependenciesInfo` stripping, tag-vs-version checks, and
+  per-ABI `arm64-v8a` + `armeabi-v7a` release APKs in Forgejo Actions.~~
+- ~~**F-Droid / reproducible build readiness:** removed Firebase Messaging by
+  replacing `expo-notifications` with `modules/jmail-notifications`, enabled
+  Android `buildFromSource` for Expo modules and `expo-modules-core`, added
+  `package.json` `license`, and documented remaining F-Droid review items
+  (`expo-sqlite`'s unused `vec.so` files, `io.github.ronickg:openssl-static`
+  provenance, and clean-build `diffoscope` verification).~~
 - **Cross-device verification:** ~~`STARTTLS`~~; still remaining: test live
   IMAP/SMTP sync, legacy charsets, and navigation across Android and iOS
   devices.

@@ -1,0 +1,8 @@
+{
+    "name": "jmail-notifications",
+    "version": "1.0.0",
+    "description": "Local-only, Firebase-free notification module for jmail.",
+    "license": "GPL-3.0-or-later",
+    "main": "index.ts",
+    "private": true
+}

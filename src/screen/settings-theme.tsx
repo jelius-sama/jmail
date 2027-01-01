@@ -55,7 +55,7 @@ function PaletteStrip({
                             className="h-8 w-full rounded-lg border border-border"
                             style={{ backgroundColor: swatch.color }}
                         />
-                        <Text className="text-xs text-muted">{swatch.label}</Text>
+                        <Text className="font-normal text-xs text-muted">{swatch.label}</Text>
                     </View>
                 ))}
             </View>
@@ -93,7 +93,7 @@ export default function SettingsThemeScreen(): ReactElement {
                                     >
                                         <View className="flex-1 gap-0.5">
                                             <Label>{option.label}</Label>
-                                            <Text className="text-xs text-muted">
+                                            <Text className="font-normal text-xs text-muted">
                                                 {option.description}
                                             </Text>
                                         </View>

@@ -12,6 +12,7 @@
         },
         "android": {
             "package": "dev.jelius.jmail",
+            "versionCode": 1,
             "adaptiveIcon": {
                 "backgroundColor": "#181825",
                 "foregroundImage": "./assets/splash/splash.png"
@@ -40,13 +41,13 @@
             "expo-sharing",
             "expo-background-task",
             [
-                "expo-notifications",
+                "expo-font",
                 {
-                    "color": "#cba6f7",
-                    "enableRemoteNotifications": false
+                    "fonts": ["./assets/fonts/Inter-Regular.ttf", "./assets/fonts/Inter-Bold.ttf"]
                 }
             ],
-            "react-native-quick-crypto"
+            "react-native-quick-crypto",
+            "./plugins/withAndroidReleasePackaging.js"
         ]
     }
 }

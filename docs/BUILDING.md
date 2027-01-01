@@ -57,17 +57,93 @@ Free Apple Developer accounts require re-signing every 7 days.
 Official releases are tagged with `v*` on Forgejo:
 
 ```sh
-git tag -s -a v0.1.0 -m "jmail v0.1.0"
-git push origin v0.1.0
+git tag -s -a v1.0.0 -m "jmail v1.0.0"
+git push origin v1.0.0
 ```
 
-`.forgejo/workflows/release.yml` extracts the annotated tag message, builds the
-release Android APK (`arm64-v8a`), generates `SHA256SUMS.txt`, and attaches both
-to the Forgejo release. Official releases do **not** ship an iOS `.ipa` because
-Apple's App Store terms violates GPLv3. Anyone who still wants to install `jmail`
-on an iPhone must compile, sign, and install it at their own discretion.
-Unsigned `.ipa` artifacts are only produced on the `staging` testing track on
-the GitHub mirror.
+Before tagging a release, make sure:
+
+- `expo.version` in `app.json` and `version` in `package.json` both match the tag
+  (without the leading `v`).
+- `expo.android.versionCode` in `app.json` is strictly higher than the previous
+  release.
+- Release signing secrets are configured in Forgejo Actions:
+    - `ANDROID_KEYSTORE_BASE64` — base64-encoded PKCS12 release keystore.
+    - `ANDROID_KEYSTORE_PASSWORD` — keystore store password.
+    - `ANDROID_KEY_ALIAS` — key alias inside the keystore.
+    - `ANDROID_KEY_PASSWORD` — optional; defaults to `ANDROID_KEYSTORE_PASSWORD`
+      for PKCS12 keystores.
+
+To generate a new PKCS12 release keystore offline (keep it and its passwords
+backed up permanently so users can upgrade in place):
+
+```sh
+keytool -genkeypair -v \
+  -storetype PKCS12 \
+  -keystore jmail-release.keystore \
+  -alias jmail \
+  -keyalg RSA \
+  -keysize 4096 \
+  -validity 10000
+base64 -w0 jmail-release.keystore
+```
+
+Official Forgejo release APKs are signed with the following certificate:
+
+- **Valid:** Fri Jan 01 21:46:19 IST 2027 – Tue May 19 21:46:19 IST 2054
+- **SHA-256:** `B4:64:06:CE:A2:01:7C:30:58:80:37:96:5E:D7:F5:19:C2:AE:46:FA:97:BF:F3:09:69:82:39:14:18:88:E1:9D`
+
+Verify a downloaded APK against this fingerprint with:
+
+```sh
+apksigner verify --print-certs jmail-v1.0.0-android-arm64-v8a.apk
+```
+
+`plugins/withAndroidReleasePackaging.js` configures `dependenciesInfo`
+(`includeInApk = false`, `includeInBundle = false`) for reproducible APKs and
+reads `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, and optional `ANDROID_KEY_PASSWORD` when present (falling
+back to the template debug config only for local/staging builds where those env
+vars are unset).
+
+`.forgejo/workflows/release.yml` verifies the tag matches `app.json` and
+`package.json`, extracts the annotated tag message, builds signed per-ABI
+Android APKs (`arm64-v8a` and `armeabi-v7a`), verifies each APK contains the
+expected ABI and is not debug-signed, generates `SHA256SUMS.txt`, and attaches
+them to the Forgejo release. Official releases do **not** ship an iOS `.ipa`
+because Apple's App Store terms violates GPLv3. Anyone who still wants to
+install `jmail` on an iPhone must compile, sign, and install it at their own
+discretion. Unsigned `.ipa` artifacts are only produced on the `staging` testing
+track on the GitHub mirror.
+
+## F-Droid and source-build readiness
+
+Android builds compile all Expo modules from source instead of consuming
+prebuilt `.aar` archives from `local-maven-repo/`:
+
+- `package.json` sets `expo.autolinking.android.buildFromSource: [".*"]` (scoped
+  to Android so iOS CI keeps using prebuilt XCFrameworks).
+- CI passes `-Pexpo.core.buildFromSource=true` so `expo-modules-core` builds
+  its native libraries from source as well.
+- `plugins/withAndroidReleasePackaging.js` sets `dependenciesInfo`
+  (`includeInApk = false`, `includeInBundle = false`) to strip Google Play
+  dependency metadata for reproducible APKs.
+- Notifications use the in-repo `modules/jmail-notifications` module on both
+  Android and iOS with zero Firebase Messaging, Play Services, or APNs
+  dependencies (`expo-notifications` has been removed).
+
+Remaining items to check during F-Droid packaging review:
+
+- `node_modules/expo-sqlite/android/vec/*/vec.so` are shipped inside
+  `expo-sqlite` but are **not** linked unless
+  `expo.sqlite.withSQLiteVecExtension=true`; F-Droid's source scanner may still
+  require removing them prior to building.
+- `react-native-quick-crypto` depends on
+  `io.github.ronickg:openssl-static:3.6.2-3` from Maven Central (prebuilt static
+  OpenSSL linked into `libQuickCrypto.so`); verify provenance or build OpenSSL
+  from source if required for F-Droid inclusion.
+- Full byte-for-byte reproducibility verification (`diffoscope` /
+  `apksigcopier` across two clean builds) has not been run yet.
 
 ## Local checks and prerequisites
 
@@ -85,7 +161,8 @@ Native builds in CI use the following toolchain versions (from
 
 - **Node.js:** 22
 - **Android:** JDK 17 (Temurin), `platform-tools`, `platforms;android-36`,
-  `platforms;android-37.0`, `build-tools;37.0.0`, `ndk;27.1.12297006`
+  `platforms;android-37.0`, `build-tools;36.0.0`, `build-tools;37.0.0`,
+  `cmake;3.22.1`, `ndk;27.1.12297006`
 - **iOS (macOS only):** Xcode + CocoaPods
 
 Because `ios/` and `android/` are generated by Continuous Native Generation

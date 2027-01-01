@@ -15,8 +15,9 @@ and SMTP accounts with OpenPGP signing.
   onboarding and stored locally (`expo-sqlite` for metadata, `expo-secure-store`
   for credentials and keys). Supports separate IMAP and SMTP credentials,
   SSL/TLS, and STARTTLS (security mode inferred from port).
-- **Theming:** Catppuccin Mocha (default dark) and Catppuccin Latte (light),
-  both with the Mauve accent, styled via Uniwind and HeroUI Native.
+- **Theming & typography:** Catppuccin Mocha (default dark) and Catppuccin
+  Latte (light), both with the Mauve accent, styled via Uniwind and HeroUI
+  Native using the bundled `Inter` typeface (`assets/fonts/`).
 - **Tabbed inbox, folders, and sync:** unified inbox, per-account filtering,
   pagination, structured local and server-side IMAP `SEARCH`, pooled IMAP
   connections, `IMAP IDLE` push (with polling fallback), background sync via
@@ -30,18 +31,19 @@ and SMTP accounts with OpenPGP signing.
   (`src/mail/wkd.ts`), native WebCrypto via `react-native-quick-crypto`,
   PGP/MIME decryption and signature verification (including `aerc`-style
   sign-then-encrypt mail), and Keychain/Keystore passphrase persistence.
-- **On-device persistence and diagnostics:** SQLite-backed state, accounts,
-  versioned schema migrations (`src/utils/database.ts`), and retained logs
-  (up to 5000 rows / 14 days).
-
-### Planned
-
 - **Compose & outgoing OpenPGP:** sending RFC 5322 / MIME mail over SMTP with
-  signing, key attachment, opportunistic encryption, drafts, and IMAP `APPEND`
-  to `copy-to`.
-- **Full Settings & Accounts UI:** per-account editing, key inspection UI,
-  clear cache, exposed defaults (`copy-to`, header caching, MIME filters), and
-  an on-device log viewer.
+  signing, key attachment, opportunistic encryption, server-synced drafts, and
+  IMAP `APPEND` to `copy-to`.
+- **Settings & Accounts UI:** per-account editing and logout, OpenPGP key
+  inspection/import/encrypted-at-rest storage, clear cache, exposed defaults
+  (`copy-to`, header caching, MIME filters), and an on-device log viewer.
+- **Local-only notifications:** unified in-repo `modules/jmail-notifications`
+  Expo module for Android and iOS (zero Firebase, Play Services, or APNs),
+  in-memory `IMAP IDLE` listening, and foreground/background/cold-start tap
+  routing.
+- **On-device persistence and diagnostics:** SQLite-backed state, accounts,
+  versioned schema migrations (`schema_meta`, `SCHEMA_VERSION = 5` in
+  `src/utils/database.ts`), and retained logs (up to 5000 rows / 14 days).
 
 ## Building and Development
 
@@ -52,9 +54,12 @@ and SMTP accounts with OpenPGP signing.
   prerelease tag (for real-device testing via `sidelight` on iOS). The `staging`
   tag only exists on the GitHub mirror, not on Forgejo.
 - **Release builds (Forgejo Actions):** pushing a `v*` tag builds and publishes
-  the Android `.apk` on Forgejo. Official releases do **not** ship an `.ipa`
-  because Apple's App Store terms violates GPLv3 (`GPL-3.0-or-later`). Users
-  who still want `jmail` on an iPhone must compile, sign, and install it
+  signed Android APKs (`arm64-v8a` and `armeabi-v7a`) on Forgejo. Official
+  release APK signing certificate SHA-256:
+  `B4:64:06:CE:A2:01:7C:30:58:80:37:96:5E:D7:F5:19:C2:AE:46:FA:97:BF:F3:09:69:82:39:14:18:88:E1:9D`
+  (valid Jan 1, 2027 – May 19, 2054). Official releases do **not** ship an
+  `.ipa` because Apple's App Store terms violates GPLv3 (`GPL-3.0-or-later`).
+  Users who still want `jmail` on an iPhone must compile, sign, and install it
   themselves at their own discretion.
 
 See [`docs/BUILDING.md`](docs/BUILDING.md) for the full `feature -> staging -> main`
@@ -83,8 +88,10 @@ auto-fixable ESLint issues.
 - `src/screen/` — routable screens (onboarding, home, settings, etc.).
 - `src/state/` — Jotai state, `expo-sqlite` persistence, and account storage.
 - `src/utils/` — shared helpers (`assert`, retained SQLite logger).
+- `modules/jmail-notifications/` — unified local-only Android/iOS notification module (no Firebase/APNs).
+- `plugins/` — Expo config plugins (release signing, `dependenciesInfo`).
 - `.github/workflows/staging.yml` — GitHub mirror staging build (APK + unsigned IPA).
-- `.forgejo/workflows/release.yml` — Forgejo release build (Android APK only).
+- `.forgejo/workflows/release.yml` — Forgejo release build (signed `arm64-v8a` + `armeabi-v7a` Android APKs).
 
 ## Contributing
 
@@ -114,3 +121,7 @@ jmail is free software: you can redistribute it and/or modify it under the
 terms of the GNU General Public License as published by the Free Software
 Foundation, either version 3 of the License, or (at your option) any later
 version — the full text is in [LICENSE](LICENSE).
+
+The Inter faces in `assets/fonts` are bundled under the
+[SIL Open Font License](https://scripts.sil.org/OFL); their license travels
+beside them (`assets/fonts/LICENSE.txt`).

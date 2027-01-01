@@ -72,7 +72,9 @@ jobs:
                       "platform-tools" \
                       "platforms;android-36" \
                       "platforms;android-37.0" \
+                      "build-tools;36.0.0" \
                       "build-tools;37.0.0" \
+                      "cmake;3.22.1" \
                       "ndk;27.1.12297006"
                   if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
                       ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
@@ -102,6 +104,7 @@ jobs:
                   cd android
                   ./gradlew assembleRelease \
                       -PreactNativeArchitectures=arm64-v8a \
+                      -Pexpo.core.buildFromSource=true \
                       --build-cache \
                       --parallel \
                       --no-daemon

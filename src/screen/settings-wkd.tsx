@@ -311,13 +311,13 @@ export default function SettingsWkdScreen(): ReactElement {
                         </Card.Header>
                         <Card.Body className="gap-2 pt-3">
                             <View className="gap-1 rounded-xl bg-surface-secondary px-3 py-2">
-                                <Text className="text-xs text-muted">Fingerprint</Text>
+                                <Text className="font-normal text-xs text-muted">Fingerprint</Text>
                                 <Text className="font-mono text-xs text-foreground">
                                     {formatFingerprint(discoveredKey.fingerprint)}
                                 </Text>
                             </View>
                             {discoveredKey.userIds.length > 0 ? (
-                                <Text className="text-xs text-muted">
+                                <Text className="font-normal text-xs text-muted">
                                     {discoveredKey.userIds.join(", ")}
                                 </Text>
                             ) : null}

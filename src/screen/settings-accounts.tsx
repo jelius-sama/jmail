@@ -50,7 +50,7 @@ export default function SettingsAccountsScreen(): ReactElement {
                             <Text className="text-sm font-medium text-foreground">
                                 No accounts configured
                             </Text>
-                            <Text className="text-center text-xs text-muted">
+                            <Text className="font-normal text-center text-xs text-muted">
                                 Add an IMAP/SMTP account to start syncing mail.
                             </Text>
                         </Card.Body>
@@ -88,7 +88,7 @@ export default function SettingsAccountsScreen(): ReactElement {
                                             <ListGroup.ItemDescription>
                                                 {account.email}
                                             </ListGroup.ItemDescription>
-                                            <Text className="pt-0.5 text-xs text-muted">
+                                            <Text className="font-normal pt-0.5 text-xs text-muted">
                                                 IMAP/SMTP · {pgpSummary}
                                             </Text>
                                         </ListGroup.ItemContent>

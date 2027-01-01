@@ -827,9 +827,9 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                     </View>
 
                     <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
-                        <Text className="w-16 text-sm text-muted">To</Text>
+                        <Text className="font-normal w-16 text-sm text-muted">To</Text>
                         <TextInput
-                            className="flex-1 text-base text-foreground"
+                            className="font-normal flex-1 text-base text-foreground"
                             placeholder="recipient@example.com"
                             placeholderTextColor={muted}
                             value={toText}
@@ -853,9 +853,9 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                     {showCcBcc ? (
                         <>
                             <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
-                                <Text className="w-16 text-sm text-muted">Cc</Text>
+                                <Text className="font-normal w-16 text-sm text-muted">Cc</Text>
                                 <TextInput
-                                    className="flex-1 text-base text-foreground"
+                                    className="font-normal flex-1 text-base text-foreground"
                                     placeholder="cc@example.com"
                                     placeholderTextColor={muted}
                                     value={ccText}
@@ -866,9 +866,9 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                 />
                             </View>
                             <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
-                                <Text className="w-16 text-sm text-muted">Bcc</Text>
+                                <Text className="font-normal w-16 text-sm text-muted">Bcc</Text>
                                 <TextInput
-                                    className="flex-1 text-base text-foreground"
+                                    className="font-normal flex-1 text-base text-foreground"
                                     placeholder="bcc@example.com"
                                     placeholderTextColor={muted}
                                     value={bccText}
@@ -889,7 +889,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                             }
                         }}
                     >
-                        <Text className="w-16 text-sm text-muted">From</Text>
+                        <Text className="font-normal w-16 text-sm text-muted">From</Text>
                         {resolvedAccount !== null ? (
                             <View className="flex-1 flex-row items-center gap-2">
                                 <View
@@ -903,7 +903,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                 />
                                 <Text
                                     numberOfLines={1}
-                                    className="flex-1 text-base text-foreground"
+                                    className="font-normal flex-1 text-base text-foreground"
                                 >
                                     {resolvedAccount.email}
                                 </Text>
@@ -914,14 +914,16 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                 ) : null}
                             </View>
                         ) : (
-                            <Text className="flex-1 text-base text-danger">No account</Text>
+                            <Text className="font-normal flex-1 text-base text-danger">
+                                No account
+                            </Text>
                         )}
                     </Pressable>
 
                     <View className="flex-row items-center gap-3 border-b border-border px-4 py-3">
-                        <Text className="w-16 text-sm text-muted">Subject</Text>
+                        <Text className="font-normal w-16 text-sm text-muted">Subject</Text>
                         <TextInput
-                            className="flex-1 text-base text-foreground"
+                            className="font-normal flex-1 text-base text-foreground"
                             placeholder="Subject"
                             placeholderTextColor={muted}
                             value={subject}
@@ -936,7 +938,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                 setIsSigningOpen(!isSigningOpen);
                             }}
                         >
-                            <Text className="w-16 text-sm text-muted">Signing</Text>
+                            <Text className="font-normal w-16 text-sm text-muted">Signing</Text>
                             <View className="flex-1 flex-row items-center gap-1.5">
                                 <Text className="text-sm font-semibold text-foreground">
                                     {signingSummary}
@@ -990,7 +992,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                         <Radio />
                                     </RadioGroup.Item>
                                 </RadioGroup>
-                                <Text className="mt-2 text-xs text-muted">
+                                <Text className="font-normal mt-2 text-xs text-muted">
                                     {mailSettings.defaults.pgpOpportunisticEncrypt
                                         ? "Opportunistic encryption is on when all recipients have keys."
                                         : "Opportunistic encryption is off in Settings."}
@@ -1003,7 +1005,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                     </View>
 
                     <TextInput
-                        className="min-h-56 px-4 py-4 text-base leading-6 text-foreground"
+                        className="font-normal min-h-56 px-4 py-4 text-base leading-6 text-foreground"
                         placeholder="Write your message..."
                         placeholderTextColor={muted}
                         value={body}
@@ -1028,7 +1030,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                         >
                                             {item.filename}
                                         </Text>
-                                        <Text className="text-xs text-muted">
+                                        <Text className="font-normal text-xs text-muted">
                                             {formatFileSize(item.sizeBytes)}
                                         </Text>
                                     </View>
@@ -1098,7 +1100,7 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                                             />
                                             <View className="flex-1">
                                                 <Label>{entry.label}</Label>
-                                                <Text className="text-xs text-muted">
+                                                <Text className="font-normal text-xs text-muted">
                                                     {entry.email}
                                                 </Text>
                                             </View>
