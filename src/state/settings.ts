@@ -149,6 +149,8 @@ function parseMailSettings(raw: unknown): MailSettings {
     return { defaults, mimeFilters, wkd };
 }
 
+export const MAIL_SETTINGS_STORAGE_KEY = "mail-settings";
+
 const mailSettingsStorage: SQLiteSyncStorage<MailSettings> = {
     getItem(key: string, initialValue: MailSettings): MailSettings {
         const rawText = sqliteStorage.getItemSync(key);
@@ -172,8 +174,12 @@ const mailSettingsStorage: SQLiteSyncStorage<MailSettings> = {
     },
 };
 
+export function readStoredMailSettings(): MailSettings {
+    return mailSettingsStorage.getItem(MAIL_SETTINGS_STORAGE_KEY, DEFAULT_MAIL_SETTINGS);
+}
+
 export const mailSettingsAtom = atomWithStorage<MailSettings>(
-    "mail-settings",
+    MAIL_SETTINGS_STORAGE_KEY,
     DEFAULT_MAIL_SETTINGS,
     mailSettingsStorage,
     { getOnInit: true },
