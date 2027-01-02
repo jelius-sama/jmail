@@ -21,7 +21,8 @@ export interface HtmlEmailBodyProps {
 
 const DEFAULT_WEBVIEW_HEIGHT = 240;
 const MIN_WEBVIEW_HEIGHT = 120;
-const MAX_WEBVIEW_HEIGHT = 6000;
+const MAX_INLINE_WEBVIEW_HEIGHT = 10000;
+const WEBVIEW_HEIGHT_BUFFER_PX = 24;
 
 export default function HtmlEmailBody({
     html,
@@ -30,6 +31,7 @@ export default function HtmlEmailBody({
 }: HtmlEmailBodyProps): ReactElement {
     const [allowRemoteImages, setAllowRemoteImages] = useState<boolean>(false);
     const [webViewHeight, setWebViewHeight] = useState<number>(DEFAULT_WEBVIEW_HEIGHT);
+    const [needsInternalScroll, setNeedsInternalScroll] = useState<boolean>(false);
 
     const [background, foreground, accent, border, warning] = useThemeColor([
         "background",
@@ -53,19 +55,40 @@ export default function HtmlEmailBody({
 
     const injectedHeightScript = `
         (function() {
+            var lastPosted = 0;
+            function measureHeight() {
+                var body = document.body;
+                var docEl = document.documentElement;
+                var bodyRect = body ? body.getBoundingClientRect() : null;
+                return Math.ceil(Math.max(
+                    body ? body.scrollHeight : 0,
+                    body ? body.offsetHeight : 0,
+                    bodyRect ? bodyRect.height : 0,
+                    docEl ? docEl.scrollHeight : 0,
+                    docEl ? docEl.offsetHeight : 0
+                ));
+            }
             function sendHeight() {
-                var h = Math.max(
-                    document.body ? document.body.scrollHeight : 0,
-                    document.documentElement ? document.documentElement.scrollHeight : 0
-                );
-                if (window.ReactNativeWebView && h > 0) {
+                var h = measureHeight();
+                if (window.ReactNativeWebView && h > 0 && Math.abs(h - lastPosted) > 1) {
+                    lastPosted = h;
                     window.ReactNativeWebView.postMessage(String(h));
                 }
             }
             sendHeight();
-            setTimeout(sendHeight, 150);
-            setTimeout(sendHeight, 500);
+            setTimeout(sendHeight, 100);
+            setTimeout(sendHeight, 300);
+            setTimeout(sendHeight, 800);
             window.addEventListener("load", sendHeight);
+            if (typeof ResizeObserver !== "undefined") {
+                var observer = new ResizeObserver(sendHeight);
+                if (document.body) {
+                    observer.observe(document.body);
+                }
+                if (document.documentElement) {
+                    observer.observe(document.documentElement);
+                }
+            }
         })();
         true;
     `;
@@ -115,19 +138,25 @@ export default function HtmlEmailBody({
                     domStorageEnabled={false}
                     thirdPartyCookiesEnabled={false}
                     sharedCookiesEnabled={false}
-                    scrollEnabled={false}
-                    showsVerticalScrollIndicator={false}
+                    scrollEnabled={needsInternalScroll}
+                    nestedScrollEnabled={needsInternalScroll}
+                    showsVerticalScrollIndicator={needsInternalScroll}
                     injectedJavaScript={injectedHeightScript}
                     onShouldStartLoadWithRequest={handleNavigationRequest}
                     onMessage={(event) => {
                         const parsed = Number.parseInt(event.nativeEvent.data, 10);
 
                         if (!Number.isNaN(parsed) && parsed > 0) {
+                            const padded = parsed + WEBVIEW_HEIGHT_BUFFER_PX;
+                            const exceedsInlineMax = padded > MAX_INLINE_WEBVIEW_HEIGHT;
                             const clamped = Math.max(
                                 MIN_WEBVIEW_HEIGHT,
-                                Math.min(MAX_WEBVIEW_HEIGHT, parsed + 12),
+                                Math.min(MAX_INLINE_WEBVIEW_HEIGHT, padded),
                             );
-                            setWebViewHeight(clamped);
+                            setNeedsInternalScroll(exceedsInlineMax);
+                            setWebViewHeight((prev) =>
+                                Math.abs(clamped - prev) > 1 ? clamped : prev,
+                            );
                         }
                     }}
                     style={{ backgroundColor: background, flex: 1 }}

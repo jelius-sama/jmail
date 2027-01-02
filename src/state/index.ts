@@ -129,6 +129,7 @@ export {
     clearNotifiedMessageIds,
     configureNotificationHandler,
     configureNotificationsAsync,
+    dismissNotificationsForMessageIds,
     getInitialNotificationTarget,
     NEW_MAIL_CHANNEL_ID,
     notifyNewMessagesAsync,
