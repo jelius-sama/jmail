@@ -111,6 +111,10 @@ internal final class JmailNotificationCenterDelegate: NSObject, UNUserNotificati
             }
         }
 
+        typealias Receive = Optional<
+            ((UNUserNotificationCenter, UNNotificationResponse, @escaping () -> Void) -> Void)
+        >
+
         if let chainedDelegate {
             let didReceive: Receive = chainedDelegate.userNotificationCenter(
                 _:didReceive:withCompletionHandler:
