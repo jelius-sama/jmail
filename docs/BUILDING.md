@@ -57,8 +57,8 @@ Free Apple Developer accounts require re-signing every 7 days.
 Official releases are tagged with `v*` on Forgejo:
 
 ```sh
-git tag -s -a v1.0.0 -m "jmail v1.0.0"
-git push origin v1.0.0
+git tag -s -a v1.0.1 -m "jmail v1.0.1"
+git push origin v1.0.1
 ```
 
 Before tagging a release, make sure:
@@ -96,7 +96,7 @@ Official Forgejo release APKs are signed with the following certificate:
 Verify a downloaded APK against this fingerprint with:
 
 ```sh
-apksigner verify --print-certs jmail-v1.0.0-android-arm64-v8a.apk
+apksigner verify --print-certs jmail-v1.0.1-android-arm64-v8a.apk
 ```
 
 `plugins/withAndroidReleasePackaging.js` configures `dependenciesInfo`
