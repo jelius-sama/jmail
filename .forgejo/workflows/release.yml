@@ -149,8 +149,10 @@ jobs:
                       DST_APK="release/${APK_NAME}"
                       cp "${SRC_APK}" "${DST_APK}"
 
-                      # Verify expected native ABI directory is bundled.
-                      if ! unzip -l "${DST_APK}" | grep -q "lib/${ABI}/"; then
+                      # Verify expected native ABI directory is bundled (avoid SIGPIPE
+                      # under `set -o pipefail` when `grep -q` exits early on `unzip`).
+                      APK_ENTRIES="$(unzip -Z1 "${DST_APK}")"
+                      if ! grep -q "^lib/${ABI}/" <<< "${APK_ENTRIES}"; then
                           echo "Built APK ${APK_NAME} is missing lib/${ABI}/ native libraries." >&2
                           exit 1
                       fi
@@ -158,7 +160,7 @@ jobs:
                       # Verify release APK is not signed with the debug certificate.
                       CERT_INFO="$("${APKSIGNER}" verify --print-certs "${DST_APK}")"
                       echo "${CERT_INFO}"
-                      if echo "${CERT_INFO}" | grep -qi "CN=Android Debug"; then
+                      if grep -qi "CN=Android Debug" <<< "${CERT_INFO}"; then
                           echo "Refusing to publish debug-signed APK: ${APK_NAME}" >&2
                           exit 1
                       fi
