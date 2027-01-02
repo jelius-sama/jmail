@@ -17,7 +17,6 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import expo.modules.interfaces.permissions.Permissions
 import expo.modules.interfaces.permissions.PermissionsResponse
 import expo.modules.interfaces.permissions.PermissionsStatus
 import expo.modules.kotlin.Promise
@@ -27,58 +26,57 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 
+// FIXME: Use `private typealias Nullable<T> = T?` instead of `T?` throughout this
+// file once the Kotlin 2.2.10 K2/FIR compiler bug is fixed. In parseColorOrDefault(),
+// computing the common supertype of a smart-cast `Nullable<String>` and `String`
+// crashes ConeTypeIntersector.intersectTypes() with
+// `IllegalStateException: Expected some types`.
 private const val EXTRA_MESSAGE_ID = "jmail_message_id"
 private const val EXTRA_SUBJECT = "jmail_subject"
 private const val EXTRA_ACCOUNT_ID = "jmail_account_id"
 private const val DEFAULT_ACCENT_COLOR = "#cba6f7"
-private val NOTIFICATION_PERMISSIONS: Array<String> = arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+private val NOTIFICATION_PERMISSIONS: Array<String> =
+    arrayOf(Manifest.permission.POST_NOTIFICATIONS)
 
 class ChannelOptionsRecord : Record {
-  @Field
-  var channelId: String = ""
+  @Field var channelId: String = String()
 
-  @Field
-  var name: String = ""
+  @Field var name: String = String()
 
-  @Field
-  var description: String = ""
+  @Field var description: String = String()
 
-  @Field
-  var lightColorHex: String? = null
+  @Field var lightColorHex: String? = null
 }
 
 class LocalNotificationRecord : Record {
-  @Field
-  var id: String = ""
+  @Field var id: String = String()
 
-  @Field
-  var channelId: String = ""
+  @Field var channelId: String = String()
 
-  @Field
-  var title: String = ""
+  @Field var title: String = String()
 
-  @Field
-  var subtitle: String? = null
+  @Field var subtitle: String? = null
 
-  @Field
-  var body: String = ""
+  @Field var body: String = String()
 
-  @Field
-  var messageId: String = ""
+  @Field var messageId: String = String()
 
-  @Field
-  var subject: String = ""
+  @Field var subject: String = String()
 
-  @Field
-  var accountId: String = ""
+  @Field var accountId: String = String()
 }
 
 class JmailNotificationsModule : Module() {
   private val context: Context
-    get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+    get() {
+      val reactContext = appContext.reactContext
+      if (reactContext != null) {
+        return reactContext
+      }
+      throw Exceptions.ReactContextLost()
+    }
 
-  @Volatile
-  private var lastResponse: Map<String, String>? = null
+  @Volatile private var lastResponse: Map<String, String>? = null
 
   override fun definition() = ModuleDefinition {
     Name("JmailNotifications")
@@ -86,12 +84,18 @@ class JmailNotificationsModule : Module() {
     Events("onNotificationResponse")
 
     OnCreate {
-      captureResponseFromIntent(appContext.currentActivity?.intent)
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        captureResponseFromIntent(activity.intent)
+      }
     }
 
     OnActivityEntersForeground {
       if (lastResponse == null) {
-        captureResponseFromIntent(appContext.currentActivity?.intent)
+        val activity = appContext.currentActivity
+        if (activity != null) {
+          captureResponseFromIntent(activity.intent)
+        }
       }
     }
 
@@ -105,19 +109,27 @@ class JmailNotificationsModule : Module() {
 
     Function("ensureChannel") { options: ChannelOptionsRecord ->
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-          ?: return@Function
-        val channel = NotificationChannel(
-          options.channelId,
-          options.name,
-          NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-          description = options.description
-          enableVibration(true)
-          vibrationPattern = longArrayOf(0, 200, 100, 200)
-          enableLights(true)
-          lightColor = parseColorOrDefault(options.lightColorHex)
-        }
+        val service = context.getSystemService(Context.NOTIFICATION_SERVICE)
+        val manager =
+            if (service is NotificationManager) {
+              service
+            } else {
+              return@Function
+            }
+
+        val channel =
+            NotificationChannel(
+                    options.channelId,
+                    options.name,
+                    NotificationManager.IMPORTANCE_HIGH,
+                )
+                .apply {
+                  description = options.description
+                  enableVibration(true)
+                  vibrationPattern = longArrayOf(0, 200, 100, 200)
+                  enableLights(true)
+                  lightColor = parseColorOrDefault(options.lightColorHex)
+                }
         manager.createNotificationChannel(channel)
       }
     }
@@ -135,17 +147,17 @@ class JmailNotificationsModule : Module() {
         val permissionsManager = appContext.permissions
         if (permissionsManager == null) {
           promise.reject(
-            "E_NO_PERMISSIONS",
-            "Permissions module is unavailable.",
-            null
+              "E_NO_PERMISSIONS",
+              "Permissions module is unavailable.",
+              null,
           )
           return@AsyncFunction
         }
         permissionsManager.askForPermissions(
-          {
-            resolveRuntimePermissions(promise)
-          },
-          *NOTIFICATION_PERMISSIONS
+            {
+              resolveRuntimePermissions(promise)
+            },
+            *NOTIFICATION_PERMISSIONS,
         )
       } else {
         resolveLegacyPermissions(promise)
@@ -158,20 +170,26 @@ class JmailNotificationsModule : Module() {
 
     Function("getLastNotificationResponse") {
       if (lastResponse == null) {
-        captureResponseFromIntent(appContext.currentActivity?.intent)
+        val activity = appContext.currentActivity
+        if (activity != null) {
+          captureResponseFromIntent(activity.intent)
+        }
       }
       lastResponse
     }
 
     Function("clearLastNotificationResponse") {
       lastResponse = null
-      clearIntentExtras(appContext.currentActivity?.intent)
+      val activity = appContext.currentActivity
+      if (activity != null) {
+        clearIntentExtras(activity.intent)
+      }
     }
   }
 
   private fun needsRuntimePermission(): Boolean {
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-      context.applicationContext.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
+        context.applicationContext.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.TIRAMISU
   }
 
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -182,31 +200,31 @@ class JmailNotificationsModule : Module() {
       return
     }
     permissionsManager.getPermissions(
-      { permissionsMap: Map<String, PermissionsResponse> ->
-        val managerCompat = NotificationManagerCompat.from(context)
-        val areEnabled = managerCompat.areNotificationsEnabled()
-        val areAllGranted = permissionsMap.all { (_, response) ->
-          response.status == PermissionsStatus.GRANTED
-        }
-        val canAskAgain = permissionsMap.all { (_, response) -> response.canAskAgain }
-        promise.resolve(
-          mapOf(
-            "granted" to (areAllGranted && areEnabled),
-            "canAskAgain" to canAskAgain
+        { permissionsMap: Map<String, PermissionsResponse> ->
+          val managerCompat = NotificationManagerCompat.from(context)
+          val areEnabled = managerCompat.areNotificationsEnabled()
+          val areAllGranted = permissionsMap.all { (_, response) ->
+            response.status == PermissionsStatus.GRANTED
+          }
+          val canAskAgain = permissionsMap.all { (_, response) -> response.canAskAgain }
+          promise.resolve(
+              mapOf(
+                  "granted" to (areAllGranted && areEnabled),
+                  "canAskAgain" to canAskAgain,
+              ),
           )
-        )
-      },
-      *NOTIFICATION_PERMISSIONS
+        },
+        *NOTIFICATION_PERMISSIONS,
     )
   }
 
   private fun resolveLegacyPermissions(promise: Promise) {
     val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
     promise.resolve(
-      mapOf(
-        "granted" to enabled,
-        "canAskAgain" to enabled
-      )
+        mapOf(
+            "granted" to enabled,
+            "canAskAgain" to enabled,
+        ),
     )
   }
 
@@ -218,38 +236,46 @@ class JmailNotificationsModule : Module() {
     }
 
     val notificationId = payload.id.hashCode() and 0x7fffffff
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-      flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-      putExtra(EXTRA_MESSAGE_ID, payload.messageId)
-      putExtra(EXTRA_SUBJECT, payload.subject)
-      putExtra(EXTRA_ACCOUNT_ID, payload.accountId)
-    }
+    val baseIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+    val launchIntent =
+        if (baseIntent != null) {
+          baseIntent.apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_MESSAGE_ID, payload.messageId)
+            putExtra(EXTRA_SUBJECT, payload.subject)
+            putExtra(EXTRA_ACCOUNT_ID, payload.accountId)
+          }
+        } else {
+          null
+        }
 
-    val contentIntent = if (launchIntent != null) {
-      PendingIntent.getActivity(
-        context,
-        notificationId,
-        launchIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
-    } else {
-      null
-    }
+    val contentIntent =
+        if (launchIntent != null) {
+          PendingIntent.getActivity(
+              context,
+              notificationId,
+              launchIntent,
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+          )
+        } else {
+          null
+        }
 
     val smallIcon = resolveSmallIconResId()
-    val builder = NotificationCompat.Builder(context, payload.channelId)
-      .setSmallIcon(smallIcon)
-      .setColor(parseColorOrDefault(DEFAULT_ACCENT_COLOR))
-      .setContentTitle(payload.title)
-      .setContentText(payload.body)
-      .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
-      .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setCategory(NotificationCompat.CATEGORY_EMAIL)
-      .setDefaults(NotificationCompat.DEFAULT_ALL)
-      .setAutoCancel(true)
+    val builder =
+        NotificationCompat.Builder(context, payload.channelId)
+            .setSmallIcon(smallIcon)
+            .setColor(parseColorOrDefault(DEFAULT_ACCENT_COLOR))
+            .setContentTitle(payload.title)
+            .setContentText(payload.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_EMAIL)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
 
     val subtitle = payload.subtitle
-    if (!subtitle.isNullOrBlank()) {
+    if (subtitle != null && subtitle.isNotBlank()) {
       builder.setSubText(subtitle)
     }
 
@@ -261,15 +287,22 @@ class JmailNotificationsModule : Module() {
   }
 
   private fun resolveSmallIconResId(): Int {
-    val customIcon = context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
+    val customIcon =
+        context.resources.getIdentifier("notification_icon", "drawable", context.packageName)
     if (customIcon != 0) {
       return customIcon
     }
     return context.applicationInfo.icon
   }
 
+  // FIXME: Triggers Kotlin 2.2.10 K2/FIR ICE when `rawHex` uses `typealias Nullable<T> = T?`.
   private fun parseColorOrDefault(rawHex: String?): Int {
-    val candidate = if (rawHex.isNullOrBlank()) DEFAULT_ACCENT_COLOR else rawHex
+    val candidate =
+        if (rawHex != null && rawHex.isNotBlank()) {
+          rawHex
+        } else {
+          DEFAULT_ACCENT_COLOR
+        }
     return try {
       Color.parseColor(candidate)
     } catch (_: IllegalArgumentException) {
@@ -281,14 +314,20 @@ class JmailNotificationsModule : Module() {
     if (intent == null) {
       return null
     }
-    val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID) ?: return null
-    if (messageId.isEmpty()) {
+    val messageId = intent.getStringExtra(EXTRA_MESSAGE_ID)
+    if (messageId == null || messageId.isEmpty()) {
       return null
     }
-    val subject = intent.getStringExtra(EXTRA_SUBJECT) ?: ""
+    val rawSubject = intent.getStringExtra(EXTRA_SUBJECT)
+    val subject =
+        if (rawSubject != null) {
+          rawSubject
+        } else {
+          String()
+        }
     return mapOf(
-      "messageId" to messageId,
-      "subject" to subject
+        "messageId" to messageId,
+        "subject" to subject,
     )
   }
 
