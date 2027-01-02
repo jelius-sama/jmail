@@ -582,7 +582,26 @@ export default function ComposeScreen({ navigation, route }: ComposeScreenProps)
                     resolvedKeys.push(keyInput);
                 }
 
-                if (allHaveKeys) {
+                if (allHaveKeys && resolvedKeys.length > 0) {
+                    // Encrypt to self as well so the sender can read the copy saved in Sent.
+                    if (assignedKey !== null) {
+                        resolvedKeys.push({
+                            armored: assignedKey.publicKeyArmored,
+                            binary: null,
+                        });
+                    } else if (signingPrivateKeyArmored !== null) {
+                        resolvedKeys.push({
+                            armored: signingPrivateKeyArmored,
+                            binary: null,
+                        });
+                    } else {
+                        const legacyPrivate = await getAccountPgpPrivateKey(resolvedAccount.id);
+
+                        if (legacyPrivate !== null) {
+                            resolvedKeys.push({ armored: legacyPrivate, binary: null });
+                        }
+                    }
+
                     recipientEncryptionKeys = resolvedKeys;
                 }
             }

@@ -30,7 +30,10 @@ import {
     upsertFetchedMessages,
 } from "@/src/state/mail-store";
 import type { StoredMailFolder, StoredMailMessage } from "@/src/state/mail-store";
-import { notifyNewMessagesAsync } from "@/src/state/notifications";
+import {
+    dismissNotificationsForMessageIds,
+    notifyNewMessagesAsync,
+} from "@/src/state/notifications";
 
 export type FolderFilter =
     | {
@@ -311,6 +314,18 @@ export function syncAllAccounts(
                 applyAccountSyncResults(account.id, result.folders, Date.now());
                 const updatedMessages = listMailMessages();
                 callbacks.onCacheUpdated(listMailFolders(), updatedMessages);
+
+                const readIds: Array<string> = [];
+
+                for (const msg of updatedMessages) {
+                    if (msg.accountId === account.id && msg.isSeen) {
+                        readIds.push(msg.id);
+                    }
+                }
+
+                if (readIds.length > 0) {
+                    dismissNotificationsForMessageIds(readIds);
+                }
 
                 if (hadExistingInboxCache) {
                     const newlyArrived = updatedMessages.filter(

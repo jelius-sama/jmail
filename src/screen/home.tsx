@@ -5,14 +5,15 @@
 
 import { Ionicons } from "@expo/vector-icons";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import { useScrollToTop } from "@react-navigation/native";
+import { useIsFocused, useScrollToTop } from "@react-navigation/native";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Button, Chip, SearchField, Spinner, useThemeColor, useToast } from "heroui-native";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import type { FlatListProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { groupMessagesIntoThreads } from "@/src/mail";
@@ -20,6 +21,7 @@ import type { MailThread } from "@/src/mail";
 import {
     accountsAtom,
     canLoadMoreForFilter,
+    dismissNotificationsForMessageIds,
     filterMessages,
     getAccountDisplayColor,
     INBOX_FOLDER_FILTER,
@@ -46,6 +48,8 @@ type HomeScreenProps = CompositeScreenProps<
     >
 >;
 
+const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 50 };
+
 function formatSyncTime(timestampMs: number): string {
     return new Date(timestampMs).toLocaleTimeString([], {
         hour: "numeric",
@@ -55,8 +59,43 @@ function formatSyncTime(timestampMs: number): string {
 
 export default function HomeScreen({ navigation }: HomeScreenProps): ReactElement {
     const insets = useSafeAreaInsets();
+    const isFocused = useIsFocused();
+    const isFocusedRef = useRef<boolean>(isFocused);
+    const lastViewableMessageIdsRef = useRef<Array<string>>([]);
     const listRef = useRef<FlatList<MailThread<StoredMailMessage>>>(null);
     useScrollToTop(listRef);
+
+    const handleViewableItemsChanged = useCallback<
+        NonNullable<FlatListProps<MailThread<StoredMailMessage>>["onViewableItemsChanged"]>
+    >((info): void => {
+        const visibleIds: Array<string> = [];
+
+        for (const token of info.viewableItems) {
+            if (!token.isViewable) {
+                continue;
+            }
+
+            const thread = token.item as MailThread<StoredMailMessage>;
+
+            for (const msg of thread.messages) {
+                visibleIds.push(msg.id);
+            }
+        }
+
+        lastViewableMessageIdsRef.current = visibleIds;
+
+        if (isFocusedRef.current && visibleIds.length > 0) {
+            dismissNotificationsForMessageIds(visibleIds);
+        }
+    }, []);
+
+    useEffect(() => {
+        isFocusedRef.current = isFocused;
+
+        if (isFocused && lastViewableMessageIdsRef.current.length > 0) {
+            dismissNotificationsForMessageIds(lastViewableMessageIdsRef.current);
+        }
+    }, [isFocused]);
 
     const { toast } = useToast();
     const accounts = useAtomValue(accountsAtom);
@@ -417,6 +456,8 @@ export default function HomeScreen({ navigation }: HomeScreenProps): ReactElemen
                 }
                 onEndReachedThreshold={0.4}
                 onEndReached={handleLoadMore}
+                viewabilityConfig={VIEWABILITY_CONFIG}
+                onViewableItemsChanged={handleViewableItemsChanged}
                 refreshControl={
                     <RefreshControl
                         refreshing={isManualRefreshing}

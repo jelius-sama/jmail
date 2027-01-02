@@ -45,6 +45,7 @@ declare class JmailNotificationsNativeModule extends NativeModule<JmailNotificat
     showLocalNotificationAsync(payload: LocalNotificationPayload): Promise<void>;
     getLastNotificationResponse(): LocalNotificationResponse | null;
     clearLastNotificationResponse(): void;
+    dismissNotifications(ids: ReadonlyArray<string>): void;
 }
 
 const nativeModule = requireNativeModule<JmailNotificationsNativeModule>("JmailNotifications");
@@ -71,6 +72,14 @@ export function getLastNotificationResponse(): LocalNotificationResponse | null 
 
 export function clearLastNotificationResponse(): void {
     nativeModule.clearLastNotificationResponse();
+}
+
+export function dismissNotifications(ids: ReadonlyArray<string>): void {
+    if (ids.length === 0) {
+        return;
+    }
+
+    nativeModule.dismissNotifications(ids);
 }
 
 export function addNotificationResponseListener(

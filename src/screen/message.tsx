@@ -40,6 +40,7 @@ import {
     archiveMessageAction,
     decryptMessageAction,
     deleteMessageAction,
+    dismissNotificationsForMessageIds,
     getAccountDisplayColor,
     loadMessageBody,
     lookupSenderWkdKeyAction,
@@ -385,10 +386,14 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
 
     // Fetch bodies lazily for expanded messages and auto-mark unread ones as read.
     useEffect(() => {
+        const viewedIds: Array<string> = [];
+
         for (const entry of threadMessages) {
             if (!expandedIds.has(entry.id)) {
                 continue;
             }
+
+            viewedIds.push(entry.id);
 
             const accountEntry = accountById.get(entry.accountId);
 
@@ -457,6 +462,10 @@ export default function MessageScreen({ navigation, route }: MessageScreenProps)
                     logError("message", "Failed auto-marking message as read", details);
                 });
             }
+        }
+
+        if (viewedIds.length > 0) {
+            dismissNotificationsForMessageIds(viewedIds);
         }
     }, [accountById, bodyById, errorById, expandedIds, handleCacheUpdated, threadMessages]);
 

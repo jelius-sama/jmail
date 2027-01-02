@@ -21,7 +21,8 @@ export interface HtmlEmailBodyProps {
 
 const DEFAULT_WEBVIEW_HEIGHT = 240;
 const MIN_WEBVIEW_HEIGHT = 120;
-const MAX_WEBVIEW_HEIGHT = 6000;
+const MAX_INLINE_WEBVIEW_HEIGHT = 10000;
+const WEBVIEW_HEIGHT_BUFFER_PX = 24;
 
 export default function HtmlEmailBody({
     html,
@@ -30,6 +31,7 @@ export default function HtmlEmailBody({
 }: HtmlEmailBodyProps): ReactElement {
     const [allowRemoteImages, setAllowRemoteImages] = useState<boolean>(false);
     const [webViewHeight, setWebViewHeight] = useState<number>(DEFAULT_WEBVIEW_HEIGHT);
+    const [needsInternalScroll, setNeedsInternalScroll] = useState<boolean>(false);
 
     const [background, foreground, accent, border, warning] = useThemeColor([
         "background",
@@ -53,19 +55,63 @@ export default function HtmlEmailBody({
 
     const injectedHeightScript = `
         (function() {
-            function sendHeight() {
-                var h = Math.max(
-                    document.body ? document.body.scrollHeight : 0,
-                    document.documentElement ? document.documentElement.scrollHeight : 0
+            var lastPosted = 0;
+            var isFitting = false;
+            function fitAndMeasure() {
+                var root = document.getElementById("jmail-email-root");
+                if (!root) {
+                    return document.body ? Math.ceil(document.body.scrollHeight) : 0;
+                }
+                var viewportWidth = document.documentElement
+                    ? document.documentElement.clientWidth
+                    : window.innerWidth;
+                if (!viewportWidth || viewportWidth <= 0) {
+                    return Math.ceil(root.scrollHeight);
+                }
+                root.style.zoom = "1";
+                var contentWidth = root.scrollWidth;
+                var unscaledHeight = Math.max(
+                    root.scrollHeight,
+                    root.offsetHeight,
+                    root.getBoundingClientRect().height
                 );
-                if (window.ReactNativeWebView && h > 0) {
-                    window.ReactNativeWebView.postMessage(String(h));
+                var scale = 1;
+                if (contentWidth > viewportWidth + 1) {
+                    scale = Math.max(0.3, viewportWidth / contentWidth);
+                    root.style.zoom = String(scale);
+                }
+                return Math.ceil(unscaledHeight * scale);
+            }
+            function sendHeight() {
+                if (isFitting) {
+                    return;
+                }
+                isFitting = true;
+                try {
+                    var h = fitAndMeasure();
+                    if (window.ReactNativeWebView && h > 0 && Math.abs(h - lastPosted) > 1) {
+                        lastPosted = h;
+                        window.ReactNativeWebView.postMessage(String(h));
+                    }
+                } finally {
+                    isFitting = false;
                 }
             }
             sendHeight();
-            setTimeout(sendHeight, 150);
-            setTimeout(sendHeight, 500);
+            setTimeout(sendHeight, 100);
+            setTimeout(sendHeight, 300);
+            setTimeout(sendHeight, 800);
             window.addEventListener("load", sendHeight);
+            window.addEventListener("resize", sendHeight);
+            if (typeof ResizeObserver !== "undefined") {
+                var rootEl = document.getElementById("jmail-email-root");
+                var observer = new ResizeObserver(sendHeight);
+                if (rootEl) {
+                    observer.observe(rootEl);
+                } else if (document.body) {
+                    observer.observe(document.body);
+                }
+            }
         })();
         true;
     `;
@@ -115,19 +161,30 @@ export default function HtmlEmailBody({
                     domStorageEnabled={false}
                     thirdPartyCookiesEnabled={false}
                     sharedCookiesEnabled={false}
-                    scrollEnabled={false}
-                    showsVerticalScrollIndicator={false}
+                    scrollEnabled={needsInternalScroll}
+                    nestedScrollEnabled={needsInternalScroll}
+                    showsVerticalScrollIndicator={needsInternalScroll}
+                    showsHorizontalScrollIndicator={false}
+                    overScrollMode="never"
+                    scalesPageToFit={false}
+                    setBuiltInZoomControls={false}
+                    setDisplayZoomControls={false}
                     injectedJavaScript={injectedHeightScript}
                     onShouldStartLoadWithRequest={handleNavigationRequest}
                     onMessage={(event) => {
                         const parsed = Number.parseInt(event.nativeEvent.data, 10);
 
                         if (!Number.isNaN(parsed) && parsed > 0) {
+                            const padded = parsed + WEBVIEW_HEIGHT_BUFFER_PX;
+                            const exceedsInlineMax = padded > MAX_INLINE_WEBVIEW_HEIGHT;
                             const clamped = Math.max(
                                 MIN_WEBVIEW_HEIGHT,
-                                Math.min(MAX_WEBVIEW_HEIGHT, parsed + 12),
+                                Math.min(MAX_INLINE_WEBVIEW_HEIGHT, padded),
                             );
-                            setWebViewHeight(clamped);
+                            setNeedsInternalScroll(exceedsInlineMax);
+                            setWebViewHeight((prev) =>
+                                Math.abs(clamped - prev) > 1 ? clamped : prev,
+                            );
                         }
                     }}
                     style={{ backgroundColor: background, flex: 1 }}

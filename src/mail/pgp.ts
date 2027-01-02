@@ -768,15 +768,31 @@ export async function encryptPgpMimeContent(
     try {
         const openpgp = await loadOpenPgp();
         const encryptionKeys: Array<OpenPgpModule.PublicKey> = [];
+        const seenFingerprints = new Set<string>();
 
         for (const entry of recipientKeys) {
+            let publicKey: OpenPgpModule.PublicKey | null = null;
+
             if (entry.armored !== null) {
                 const key = await openpgp.readKey({ armoredKey: entry.armored });
-                encryptionKeys.push(key.toPublic());
+                publicKey = key.toPublic();
             } else if (entry.binary !== null) {
                 const key = await openpgp.readKey({ binaryKey: entry.binary });
-                encryptionKeys.push(key.toPublic());
+                publicKey = key.toPublic();
             }
+
+            if (publicKey === null) {
+                continue;
+            }
+
+            const fingerprint = publicKey.getFingerprint().toLowerCase();
+
+            if (seenFingerprints.has(fingerprint)) {
+                continue;
+            }
+
+            seenFingerprints.add(fingerprint);
+            encryptionKeys.push(publicKey);
         }
 
         if (encryptionKeys.length === 0) {
