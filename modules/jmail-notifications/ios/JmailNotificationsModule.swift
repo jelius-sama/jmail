@@ -116,10 +116,9 @@ internal final class JmailNotificationCenterDelegate: NSObject, UNUserNotificati
         >
 
         if let chainedDelegate {
-            let didReceive: Receive = chainedDelegate.userNotificationCenter(
+            if let didReceive = chainedDelegate.userNotificationCenter(
                 _:didReceive:withCompletionHandler:
-            )
-            if let didReceive {
+            ) {
                 didReceive(center, response, completionHandler)
             }
         }
@@ -177,6 +176,12 @@ public final class JmailNotificationsModule: Module {
 
         Function("clearLastNotificationResponse") { () -> Void in
             JmailNotificationCenterDelegate.shared.clearLastResponse()
+        }
+
+        Function("dismissNotifications") { (ids: Array<String>) -> Void in
+            if !ids.isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+            }
         }
     }
 

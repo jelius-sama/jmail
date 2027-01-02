@@ -185,6 +185,14 @@ class JmailNotificationsModule : Module() {
         clearIntentExtras(activity.intent)
       }
     }
+
+    Function("dismissNotifications") { ids: List<String> ->
+      val managerCompat = NotificationManagerCompat.from(context)
+      for (id in ids) {
+        val notificationId = id.hashCode() and 0x7fffffff
+        managerCompat.cancel(notificationId)
+      }
+    }
   }
 
   private fun needsRuntimePermission(): Boolean {

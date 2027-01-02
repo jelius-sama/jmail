@@ -56,6 +56,7 @@ import type {
     StoredMessageBody,
     StoredWkdKey,
 } from "@/src/state/mail-store";
+import { dismissNotificationsForMessageIds } from "@/src/state/notifications";
 
 async function buildEndpoint(account: StoredAccount): Promise<MailServerEndpoint> {
     const credentials = await getAccountCredentials(account);
@@ -109,6 +110,10 @@ export async function setMessageFlagsAction(
 
     updateLocalMessageFlags(account.id, message.folderPath, message.uid, patch);
     onCacheUpdated(listMailFolders(), listMailMessages());
+
+    if (patch.seen === true) {
+        dismissNotificationsForMessageIds([message.id]);
+    }
 
     try {
         const endpoint = await buildEndpoint(account);
