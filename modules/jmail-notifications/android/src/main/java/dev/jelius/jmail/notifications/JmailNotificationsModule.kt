@@ -26,6 +26,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 
+// FIXME: Use `private typealias Nullable<T> = T?` instead of `T?` throughout this
+// file once the Kotlin 2.2.10 K2/FIR compiler bug is fixed. In parseColorOrDefault(),
+// computing the common supertype of a smart-cast `Nullable<String>` and `String`
+// crashes ConeTypeIntersector.intersectTypes() with
+// `IllegalStateException: Expected some types`.
 private const val EXTRA_MESSAGE_ID = "jmail_message_id"
 private const val EXTRA_SUBJECT = "jmail_subject"
 private const val EXTRA_ACCOUNT_ID = "jmail_account_id"
@@ -290,6 +295,7 @@ class JmailNotificationsModule : Module() {
     return context.applicationInfo.icon
   }
 
+  // FIXME: Triggers Kotlin 2.2.10 K2/FIR ICE when `rawHex` uses `typealias Nullable<T> = T?`.
   private fun parseColorOrDefault(rawHex: String?): Int {
     val candidate =
         if (rawHex != null && rawHex.isNotBlank()) {
