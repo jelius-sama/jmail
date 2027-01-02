@@ -71,6 +71,8 @@ export function buildSandboxedEmailDocument(options: HtmlEmailRenderOptions): st
     html, body {
         margin: 0;
         padding: 0;
+        width: 100%;
+        overflow-x: hidden;
         background-color: ${options.backgroundColor};
         color: ${options.textColor};
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -79,8 +81,10 @@ export function buildSandboxedEmailDocument(options: HtmlEmailRenderOptions): st
         overflow-wrap: break-word;
         word-break: break-word;
     }
-    body {
+    #jmail-email-root {
         padding: 12px 16px 20px 16px;
+        box-sizing: border-box;
+        width: 100%;
     }
     a {
         color: ${options.linkColor};
@@ -101,12 +105,9 @@ export function buildSandboxedEmailDocument(options: HtmlEmailRenderOptions): st
         border-left: 3px solid ${options.borderColor};
         opacity: 0.85;
     }
-    table {
-        max-width: 100%;
-    }
 </style>
 </head>
-<body>${sanitized}</body>
+<body><div id="jmail-email-root">${sanitized}</div></body>
 </html>`;
 }
 

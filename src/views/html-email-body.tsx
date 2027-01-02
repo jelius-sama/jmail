@@ -56,6 +56,20 @@ export default function HtmlEmailBody({
     const injectedHeightScript = `
         (function() {
             var lastPosted = 0;
+            var isFitting = false;
+            function fitWidthToViewport() {
+                var root = document.getElementById("jmail-email-root");
+                var viewportWidth = document.documentElement ? document.documentElement.clientWidth : window.innerWidth;
+                if (!root || !viewportWidth || viewportWidth <= 0) {
+                    return;
+                }
+                root.style.zoom = "1";
+                var contentWidth = root.scrollWidth;
+                if (contentWidth > viewportWidth + 1) {
+                    var scale = Math.max(0.3, viewportWidth / contentWidth);
+                    root.style.zoom = String(scale);
+                }
+            }
             function measureHeight() {
                 var body = document.body;
                 var docEl = document.documentElement;
@@ -69,10 +83,19 @@ export default function HtmlEmailBody({
                 ));
             }
             function sendHeight() {
-                var h = measureHeight();
-                if (window.ReactNativeWebView && h > 0 && Math.abs(h - lastPosted) > 1) {
-                    lastPosted = h;
-                    window.ReactNativeWebView.postMessage(String(h));
+                if (isFitting) {
+                    return;
+                }
+                isFitting = true;
+                try {
+                    fitWidthToViewport();
+                    var h = measureHeight();
+                    if (window.ReactNativeWebView && h > 0 && Math.abs(h - lastPosted) > 1) {
+                        lastPosted = h;
+                        window.ReactNativeWebView.postMessage(String(h));
+                    }
+                } finally {
+                    isFitting = false;
                 }
             }
             sendHeight();
@@ -80,6 +103,7 @@ export default function HtmlEmailBody({
             setTimeout(sendHeight, 300);
             setTimeout(sendHeight, 800);
             window.addEventListener("load", sendHeight);
+            window.addEventListener("resize", sendHeight);
             if (typeof ResizeObserver !== "undefined") {
                 var observer = new ResizeObserver(sendHeight);
                 if (document.body) {
@@ -141,6 +165,11 @@ export default function HtmlEmailBody({
                     scrollEnabled={needsInternalScroll}
                     nestedScrollEnabled={needsInternalScroll}
                     showsVerticalScrollIndicator={needsInternalScroll}
+                    showsHorizontalScrollIndicator={false}
+                    overScrollMode="never"
+                    scalesPageToFit={false}
+                    setBuiltInZoomControls={false}
+                    setDisplayZoomControls={false}
                     injectedJavaScript={injectedHeightScript}
                     onShouldStartLoadWithRequest={handleNavigationRequest}
                     onMessage={(event) => {
