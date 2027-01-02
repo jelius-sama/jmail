@@ -116,9 +116,10 @@ internal final class JmailNotificationCenterDelegate: NSObject, UNUserNotificati
         >
 
         if let chainedDelegate {
-            if let didReceive = chainedDelegate.userNotificationCenter(
+            let didReceive: Receive = chainedDelegate.userNotificationCenter(
                 _:didReceive:withCompletionHandler:
-            ) {
+            )
+            if let didReceive {
                 didReceive(center, response, completionHandler)
             }
         }
