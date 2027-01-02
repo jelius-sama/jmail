@@ -156,194 +156,201 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps): Rea
     }
 
     return (
-        <ScrollView
-            ref={scrollRef}
-            className="flex-1 bg-background"
-            contentContainerClassName="gap-5 px-4 pb-8"
-            style={{ paddingTop: headerTopPadding }}
-        >
-            {accounts.length > 0 ? (
-                <View className="pt-2">
-                    <Text className="text-3xl font-bold text-foreground">Settings</Text>
-                </View>
-            ) : null}
+        <View className="flex-1 bg-background" style={{ paddingTop: headerTopPadding }}>
+            <ScrollView
+                ref={scrollRef}
+                className="flex-1"
+                contentContainerClassName="gap-5 px-4 pb-8"
+            >
+                {accounts.length > 0 ? (
+                    <View className="pt-2">
+                        <Text className="text-3xl font-bold text-foreground">Settings</Text>
+                    </View>
+                ) : null}
 
-            <SettingsSection title="Signing" description={null}>
-                <ListGroup variant="default">
-                    <ListGroup.Item>
-                        <ListGroup.ItemPrefix>
-                            <Ionicons
-                                name="shield-checkmark-outline"
-                                size={20}
-                                color={foreground}
-                            />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Sign outgoing mail</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                Applies to every message unless changed while writing
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix>
-                            <Switch
-                                isSelected={mailSettings.defaults.pgpAutoSign}
-                                onSelectedChange={handleAutoSignChange}
-                            >
-                                <Switch.Thumb />
-                            </Switch>
-                        </ListGroup.ItemSuffix>
-                    </ListGroup.Item>
-                    <Separator className="mx-4" />
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsOpenPgpKeys");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="key-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>OpenPGP keys</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                {formatKeysDescription(pgpKeys.length)}
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                    <Separator className="mx-4" />
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsWkd");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="globe-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Web Key Directory</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                Direct and advanced lookup
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                </ListGroup>
-            </SettingsSection>
+                <SettingsSection title="Signing" description={null}>
+                    <ListGroup variant="default">
+                        <ListGroup.Item>
+                            <ListGroup.ItemPrefix>
+                                <Ionicons
+                                    name="shield-checkmark-outline"
+                                    size={20}
+                                    color={foreground}
+                                />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Sign outgoing mail</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    Applies to every message unless changed while writing
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix>
+                                <Switch
+                                    isSelected={mailSettings.defaults.pgpAutoSign}
+                                    onSelectedChange={handleAutoSignChange}
+                                >
+                                    <Switch.Thumb />
+                                </Switch>
+                            </ListGroup.ItemSuffix>
+                        </ListGroup.Item>
+                        <Separator className="mx-4" />
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsOpenPgpKeys");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="key-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>OpenPGP keys</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    {formatKeysDescription(pgpKeys.length)}
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                        <Separator className="mx-4" />
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsWkd");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="globe-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Web Key Directory</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    Direct and advanced lookup
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                    </ListGroup>
+                </SettingsSection>
 
-            <SettingsSection title="Mail" description={null}>
-                <ListGroup variant="default">
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsAccounts");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="people-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Accounts</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                {formatAccountsDescription(accounts.length)}
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                    <Separator className="mx-4" />
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsSyncedMail");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="cloud-done-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Synced mail</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                Stored on this device
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                    <Separator className="mx-4" />
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsDefaultsMime");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="options-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Defaults &amp; MIME filters</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                Sent folder, OpenPGP defaults, part rendering
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                </ListGroup>
-            </SettingsSection>
+                <SettingsSection title="Mail" description={null}>
+                    <ListGroup variant="default">
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsAccounts");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="people-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Accounts</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    {formatAccountsDescription(accounts.length)}
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                        <Separator className="mx-4" />
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsSyncedMail");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="cloud-done-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Synced mail</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    Stored on this device
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                        <Separator className="mx-4" />
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsDefaultsMime");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="options-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>
+                                    Defaults &amp; MIME filters
+                                </ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    Sent folder, OpenPGP defaults, part rendering
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                    </ListGroup>
+                </SettingsSection>
 
-            <SettingsSection title="Diagnostics" description={null}>
-                <ListGroup variant="default">
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsLogs");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="terminal-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Log viewer</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                View, export, and clear retained logs
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
-                    </ListGroup.Item>
-                </ListGroup>
-            </SettingsSection>
+                <SettingsSection title="Diagnostics" description={null}>
+                    <ListGroup variant="default">
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsLogs");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons name="terminal-outline" size={20} color={foreground} />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Log viewer</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    View, export, and clear retained logs
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix iconProps={{ size: 16, color: muted }} />
+                        </ListGroup.Item>
+                    </ListGroup>
+                </SettingsSection>
 
-            <SettingsSection title="Appearance" description={null}>
-                <ListGroup variant="default">
-                    <ListGroup.Item
-                        onPress={() => {
-                            navigation.navigate("settingsTheme");
-                        }}
-                    >
-                        <ListGroup.ItemPrefix>
-                            <Ionicons name="color-palette-outline" size={20} color={foreground} />
-                        </ListGroup.ItemPrefix>
-                        <ListGroup.ItemContent>
-                            <ListGroup.ItemTitle>Theme</ListGroup.ItemTitle>
-                            <ListGroup.ItemDescription>
-                                Latte or Mocha, Mauve accent
-                            </ListGroup.ItemDescription>
-                        </ListGroup.ItemContent>
-                        <ListGroup.ItemSuffix className="flex-row items-center gap-2">
-                            <Text className="text-sm font-semibold text-accent">
-                                {formatThemeLabel(themePreference)}
-                            </Text>
-                            <Ionicons name="chevron-forward" size={16} color={muted} />
-                        </ListGroup.ItemSuffix>
-                    </ListGroup.Item>
-                </ListGroup>
-            </SettingsSection>
+                <SettingsSection title="Appearance" description={null}>
+                    <ListGroup variant="default">
+                        <ListGroup.Item
+                            onPress={() => {
+                                navigation.navigate("settingsTheme");
+                            }}
+                        >
+                            <ListGroup.ItemPrefix>
+                                <Ionicons
+                                    name="color-palette-outline"
+                                    size={20}
+                                    color={foreground}
+                                />
+                            </ListGroup.ItemPrefix>
+                            <ListGroup.ItemContent>
+                                <ListGroup.ItemTitle>Theme</ListGroup.ItemTitle>
+                                <ListGroup.ItemDescription>
+                                    Latte or Mocha, Mauve accent
+                                </ListGroup.ItemDescription>
+                            </ListGroup.ItemContent>
+                            <ListGroup.ItemSuffix className="flex-row items-center gap-2">
+                                <Text className="text-sm font-semibold text-accent">
+                                    {formatThemeLabel(themePreference)}
+                                </Text>
+                                <Ionicons name="chevron-forward" size={16} color={muted} />
+                            </ListGroup.ItemSuffix>
+                        </ListGroup.Item>
+                    </ListGroup>
+                </SettingsSection>
 
-            {accounts.length > 0 ? (
-                <View className="pt-1">
-                    <Button
-                        variant="danger-soft"
-                        className="w-full"
-                        isDisabled={isLoggingOut}
-                        onPress={handleLogoutPress}
-                    >
-                        {isLoggingOut ? "Logging out all accounts..." : "Log out all accounts"}
-                    </Button>
-                </View>
-            ) : null}
-        </ScrollView>
+                {accounts.length > 0 ? (
+                    <View className="pt-1">
+                        <Button
+                            variant="danger-soft"
+                            className="w-full"
+                            isDisabled={isLoggingOut}
+                            onPress={handleLogoutPress}
+                        >
+                            {isLoggingOut ? "Logging out all accounts..." : "Log out all accounts"}
+                        </Button>
+                    </View>
+                ) : null}
+            </ScrollView>
+        </View>
     );
 }

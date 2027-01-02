@@ -141,155 +141,158 @@ export default function FoldersScreen({ navigation }: FoldersScreenProps): React
     const headerTopPadding = Math.max(insets.top, 12);
 
     return (
-        <ScrollView
-            ref={scrollRef}
-            className="flex-1 bg-background"
-            contentContainerClassName="gap-5 px-4 pb-8"
-            style={{ paddingTop: headerTopPadding }}
-        >
-            <View className="gap-1 pt-2">
-                <Text className="text-3xl font-bold text-foreground">Folders</Text>
-                <Text className="font-normal text-sm text-accent">
-                    {accounts.length === 1 ? accounts[0].label : "All accounts"}
-                </Text>
-            </View>
-
-            <ListGroup variant="default">
-                {COMBINED_FOLDERS.map((row, index) => {
-                    const count = combinedCounts.get(row.special);
-                    const badgeCount = count !== undefined ? count : 0;
-                    const isLast = index === COMBINED_FOLDERS.length - 1;
-
-                    return (
-                        <Fragment key={row.special}>
-                            <ListGroup.Item
-                                onPress={() => {
-                                    openFolder(
-                                        { kind: "special", special: row.special },
-                                        null,
-                                        row.label,
-                                    );
-                                }}
-                            >
-                                <ListGroup.ItemPrefix>
-                                    <Ionicons name={row.icon} size={20} color={foreground} />
-                                </ListGroup.ItemPrefix>
-                                <ListGroup.ItemContent>
-                                    <ListGroup.ItemTitle>{row.label}</ListGroup.ItemTitle>
-                                    <ListGroup.ItemDescription>Combined</ListGroup.ItemDescription>
-                                </ListGroup.ItemContent>
-                                <ListGroup.ItemSuffix className="flex-row items-center gap-2">
-                                    {badgeCount > 0 ? (
-                                        <Text className="text-sm font-semibold text-accent">
-                                            {String(badgeCount)}
-                                        </Text>
-                                    ) : null}
-                                    <Ionicons name="chevron-forward" size={16} color={muted} />
-                                </ListGroup.ItemSuffix>
-                            </ListGroup.Item>
-                            {isLast ? null : <Separator />}
-                        </Fragment>
-                    );
-                })}
-            </ListGroup>
-
-            <Accordion
-                variant="surface"
-                selectionMode="single"
-                isCollapsible
-                value={expandedAccountId !== null ? expandedAccountId : undefined}
-                onValueChange={(value: string | undefined) => {
-                    setExpandedAccountId(value !== undefined ? value : null);
-                }}
+        <View className="flex-1 bg-background" style={{ paddingTop: headerTopPadding }}>
+            <ScrollView
+                ref={scrollRef}
+                className="flex-1"
+                contentContainerClassName="gap-5 px-4 pb-8"
             >
-                {accounts.map((account, index) => {
-                    const badgeColor = getAccountDisplayColor(account, index);
-                    const accountFolders = foldersByAccount.get(account.id);
-                    const resolvedFolders = accountFolders !== undefined ? accountFolders : [];
+                <View className="gap-1 pt-2">
+                    <Text className="text-3xl font-bold text-foreground">Folders</Text>
+                    <Text className="font-normal text-sm text-accent">
+                        {accounts.length === 1 ? accounts[0].label : "All accounts"}
+                    </Text>
+                </View>
 
-                    return (
-                        <Accordion.Item key={account.id} value={account.id}>
-                            <Accordion.Trigger className="px-4 py-3.5">
-                                <View className="flex-1 flex-row items-center gap-3">
-                                    <View
-                                        className="h-2.5 w-2.5 rounded-full"
-                                        style={{ backgroundColor: badgeColor }}
-                                    />
-                                    <View className="flex-1">
-                                        <Text className="text-base font-medium text-foreground">
-                                            {account.label} folders
-                                        </Text>
-                                        <Text className="font-normal text-xs text-muted">
-                                            {resolvedFolders.length === 0
-                                                ? "Sync to load mailboxes"
-                                                : `${String(resolvedFolders.length)} mailboxes`}
-                                        </Text>
+                <ListGroup variant="default">
+                    {COMBINED_FOLDERS.map((row, index) => {
+                        const count = combinedCounts.get(row.special);
+                        const badgeCount = count !== undefined ? count : 0;
+                        const isLast = index === COMBINED_FOLDERS.length - 1;
+
+                        return (
+                            <Fragment key={row.special}>
+                                <ListGroup.Item
+                                    onPress={() => {
+                                        openFolder(
+                                            { kind: "special", special: row.special },
+                                            null,
+                                            row.label,
+                                        );
+                                    }}
+                                >
+                                    <ListGroup.ItemPrefix>
+                                        <Ionicons name={row.icon} size={20} color={foreground} />
+                                    </ListGroup.ItemPrefix>
+                                    <ListGroup.ItemContent>
+                                        <ListGroup.ItemTitle>{row.label}</ListGroup.ItemTitle>
+                                        <ListGroup.ItemDescription>
+                                            Combined
+                                        </ListGroup.ItemDescription>
+                                    </ListGroup.ItemContent>
+                                    <ListGroup.ItemSuffix className="flex-row items-center gap-2">
+                                        {badgeCount > 0 ? (
+                                            <Text className="text-sm font-semibold text-accent">
+                                                {String(badgeCount)}
+                                            </Text>
+                                        ) : null}
+                                        <Ionicons name="chevron-forward" size={16} color={muted} />
+                                    </ListGroup.ItemSuffix>
+                                </ListGroup.Item>
+                                {isLast ? null : <Separator />}
+                            </Fragment>
+                        );
+                    })}
+                </ListGroup>
+
+                <Accordion
+                    variant="surface"
+                    selectionMode="single"
+                    isCollapsible
+                    value={expandedAccountId !== null ? expandedAccountId : undefined}
+                    onValueChange={(value: string | undefined) => {
+                        setExpandedAccountId(value !== undefined ? value : null);
+                    }}
+                >
+                    {accounts.map((account, index) => {
+                        const badgeColor = getAccountDisplayColor(account, index);
+                        const accountFolders = foldersByAccount.get(account.id);
+                        const resolvedFolders = accountFolders !== undefined ? accountFolders : [];
+
+                        return (
+                            <Accordion.Item key={account.id} value={account.id}>
+                                <Accordion.Trigger className="px-4 py-3.5">
+                                    <View className="flex-1 flex-row items-center gap-3">
+                                        <View
+                                            className="h-2.5 w-2.5 rounded-full"
+                                            style={{ backgroundColor: badgeColor }}
+                                        />
+                                        <View className="flex-1">
+                                            <Text className="text-base font-medium text-foreground">
+                                                {account.label} folders
+                                            </Text>
+                                            <Text className="font-normal text-xs text-muted">
+                                                {resolvedFolders.length === 0
+                                                    ? "Sync to load mailboxes"
+                                                    : `${String(resolvedFolders.length)} mailboxes`}
+                                            </Text>
+                                        </View>
                                     </View>
-                                </View>
-                                <Accordion.Indicator iconProps={{ size: 16, color: muted }} />
-                            </Accordion.Trigger>
-                            <Accordion.Content className="px-0 pt-0 pb-2">
-                                {resolvedFolders.length === 0 ? (
-                                    <Text className="font-normal px-4 py-2 text-sm text-muted">
-                                        No mailboxes synced yet. Pull down on Mail to sync.
-                                    </Text>
-                                ) : (
-                                    <View className="gap-0">
-                                        {resolvedFolders.map((folder, folderIndex) => {
-                                            const isLastFolder =
-                                                folderIndex === resolvedFolders.length - 1;
-                                            return (
-                                                <Fragment key={folder.path}>
-                                                    <Pressable
-                                                        className="flex-row items-center gap-3 px-5 py-3 active:bg-surface-secondary"
-                                                        onPress={() => {
-                                                            openFolder(
-                                                                {
-                                                                    kind: "mailbox",
-                                                                    accountId: account.id,
-                                                                    path: folder.path,
-                                                                    label: folder.displayName,
-                                                                },
-                                                                account.id,
-                                                                folder.displayName,
-                                                            );
-                                                        }}
-                                                    >
-                                                        <Ionicons
-                                                            name={getMailboxIcon(folder)}
-                                                            size={18}
-                                                            color={accent}
-                                                        />
-                                                        <Text
-                                                            numberOfLines={1}
-                                                            className="flex-1 text-sm font-medium text-foreground"
+                                    <Accordion.Indicator iconProps={{ size: 16, color: muted }} />
+                                </Accordion.Trigger>
+                                <Accordion.Content className="px-0 pt-0 pb-2">
+                                    {resolvedFolders.length === 0 ? (
+                                        <Text className="font-normal px-4 py-2 text-sm text-muted">
+                                            No mailboxes synced yet. Pull down on Mail to sync.
+                                        </Text>
+                                    ) : (
+                                        <View className="gap-0">
+                                            {resolvedFolders.map((folder, folderIndex) => {
+                                                const isLastFolder =
+                                                    folderIndex === resolvedFolders.length - 1;
+                                                return (
+                                                    <Fragment key={folder.path}>
+                                                        <Pressable
+                                                            className="flex-row items-center gap-3 px-5 py-3 active:bg-surface-secondary"
+                                                            onPress={() => {
+                                                                openFolder(
+                                                                    {
+                                                                        kind: "mailbox",
+                                                                        accountId: account.id,
+                                                                        path: folder.path,
+                                                                        label: folder.displayName,
+                                                                    },
+                                                                    account.id,
+                                                                    folder.displayName,
+                                                                );
+                                                            }}
                                                         >
-                                                            {folder.displayName}
-                                                        </Text>
-                                                        {folder.unreadCount > 0 ? (
-                                                            <Text className="text-xs font-semibold text-accent">
-                                                                {String(folder.unreadCount)}
+                                                            <Ionicons
+                                                                name={getMailboxIcon(folder)}
+                                                                size={18}
+                                                                color={accent}
+                                                            />
+                                                            <Text
+                                                                numberOfLines={1}
+                                                                className="flex-1 text-sm font-medium text-foreground"
+                                                            >
+                                                                {folder.displayName}
                                                             </Text>
-                                                        ) : null}
-                                                        <Ionicons
-                                                            name="chevron-forward"
-                                                            size={14}
-                                                            color={muted}
-                                                        />
-                                                    </Pressable>
-                                                    {isLastFolder ? null : (
-                                                        <Separator className="mx-5" />
-                                                    )}
-                                                </Fragment>
-                                            );
-                                        })}
-                                    </View>
-                                )}
-                            </Accordion.Content>
-                        </Accordion.Item>
-                    );
-                })}
-            </Accordion>
-        </ScrollView>
+                                                            {folder.unreadCount > 0 ? (
+                                                                <Text className="text-xs font-semibold text-accent">
+                                                                    {String(folder.unreadCount)}
+                                                                </Text>
+                                                            ) : null}
+                                                            <Ionicons
+                                                                name="chevron-forward"
+                                                                size={14}
+                                                                color={muted}
+                                                            />
+                                                        </Pressable>
+                                                        {isLastFolder ? null : (
+                                                            <Separator className="mx-5" />
+                                                        )}
+                                                    </Fragment>
+                                                );
+                                            })}
+                                        </View>
+                                    )}
+                                </Accordion.Content>
+                            </Accordion.Item>
+                        );
+                    })}
+                </Accordion>
+            </ScrollView>
+        </View>
     );
 }
