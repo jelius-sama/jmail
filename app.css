@@ -20,8 +20,8 @@
 @theme {
     --font-sans: "Inter-Regular";
     --font-normal: "Inter-Regular";
-    --font-medium: "Inter-Regular";
-    --font-semibold: "Inter-Bold";
+    --font-medium: "Inter-Medium";
+    --font-semibold: "Inter-SemiBold";
     --font-bold: "Inter-Bold";
 }
 

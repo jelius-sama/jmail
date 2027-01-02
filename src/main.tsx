@@ -748,11 +748,11 @@ function AppNavigator(): ReactElement {
                     fontWeight: "400",
                 },
                 medium: {
-                    fontFamily: "Inter-Regular",
+                    fontFamily: "Inter-Medium",
                     fontWeight: "400",
                 },
                 bold: {
-                    fontFamily: "Inter-Bold",
+                    fontFamily: "Inter-SemiBold",
                     fontWeight: "400",
                 },
                 heavy: {
