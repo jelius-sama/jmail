@@ -57,30 +57,30 @@ export default function HtmlEmailBody({
         (function() {
             var lastPosted = 0;
             var isFitting = false;
-            function fitWidthToViewport() {
+            function fitAndMeasure() {
                 var root = document.getElementById("jmail-email-root");
-                var viewportWidth = document.documentElement ? document.documentElement.clientWidth : window.innerWidth;
-                if (!root || !viewportWidth || viewportWidth <= 0) {
-                    return;
+                if (!root) {
+                    return document.body ? Math.ceil(document.body.scrollHeight) : 0;
+                }
+                var viewportWidth = document.documentElement
+                    ? document.documentElement.clientWidth
+                    : window.innerWidth;
+                if (!viewportWidth || viewportWidth <= 0) {
+                    return Math.ceil(root.scrollHeight);
                 }
                 root.style.zoom = "1";
                 var contentWidth = root.scrollWidth;
+                var unscaledHeight = Math.max(
+                    root.scrollHeight,
+                    root.offsetHeight,
+                    root.getBoundingClientRect().height
+                );
+                var scale = 1;
                 if (contentWidth > viewportWidth + 1) {
-                    var scale = Math.max(0.3, viewportWidth / contentWidth);
+                    scale = Math.max(0.3, viewportWidth / contentWidth);
                     root.style.zoom = String(scale);
                 }
-            }
-            function measureHeight() {
-                var body = document.body;
-                var docEl = document.documentElement;
-                var bodyRect = body ? body.getBoundingClientRect() : null;
-                return Math.ceil(Math.max(
-                    body ? body.scrollHeight : 0,
-                    body ? body.offsetHeight : 0,
-                    bodyRect ? bodyRect.height : 0,
-                    docEl ? docEl.scrollHeight : 0,
-                    docEl ? docEl.offsetHeight : 0
-                ));
+                return Math.ceil(unscaledHeight * scale);
             }
             function sendHeight() {
                 if (isFitting) {
@@ -88,8 +88,7 @@ export default function HtmlEmailBody({
                 }
                 isFitting = true;
                 try {
-                    fitWidthToViewport();
-                    var h = measureHeight();
+                    var h = fitAndMeasure();
                     if (window.ReactNativeWebView && h > 0 && Math.abs(h - lastPosted) > 1) {
                         lastPosted = h;
                         window.ReactNativeWebView.postMessage(String(h));
@@ -105,12 +104,12 @@ export default function HtmlEmailBody({
             window.addEventListener("load", sendHeight);
             window.addEventListener("resize", sendHeight);
             if (typeof ResizeObserver !== "undefined") {
+                var rootEl = document.getElementById("jmail-email-root");
                 var observer = new ResizeObserver(sendHeight);
-                if (document.body) {
+                if (rootEl) {
+                    observer.observe(rootEl);
+                } else if (document.body) {
                     observer.observe(document.body);
-                }
-                if (document.documentElement) {
-                    observer.observe(document.documentElement);
                 }
             }
         })();
