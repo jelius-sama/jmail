@@ -2,7 +2,7 @@
     "expo": {
         "name": "Jmail",
         "slug": "jmail",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "orientation": "portrait",
         "icon": "./assets/branding/logo.png",
         "userInterfaceStyle": "automatic",
@@ -12,7 +12,7 @@
         },
         "android": {
             "package": "dev.jelius.jmail",
-            "versionCode": 1,
+            "versionCode": 2,
             "adaptiveIcon": {
                 "backgroundColor": "#181825",
                 "foregroundImage": "./assets/splash/splash.png"
