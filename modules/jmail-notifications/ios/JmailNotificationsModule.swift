@@ -34,9 +34,9 @@ internal final class JmailNotificationCenterDelegate: NSObject, UNUserNotificati
     static let shared = JmailNotificationCenterDelegate()
 
     private let lock = NSLock()
-    private var lastResponse: Optional<Dictionary<String, String>>
-    private var responseListener: Optional<((Dictionary<String, String>) -> Void)>
-    private weak var chainedDelegate: Optional<UNUserNotificationCenterDelegate>
+    private var lastResponse: Optional<Dictionary<String, String>> = nil
+    private var responseListener: Optional<((Dictionary<String, String>) -> Void)> = nil
+    private weak var chainedDelegate: Optional<UNUserNotificationCenterDelegate> = nil
 
     private override init() {
         super.init()
